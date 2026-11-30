@@ -90,6 +90,13 @@ function AdminCareers() {
     const [dashJobDept, setDashJobDept] = useState('Engineering');
     const [dashJobLocation, setDashJobLocation] = useState('Bengaluru');
     const [dashJobType, setDashJobType] = useState('Full-time');
+    const [dashJobTypeSchema, setDashJobTypeSchema] = useState('FULL_TIME');
+    const [dashJobExperience, setDashJobExperience] = useState('Fresher');
+    const [dashSalaryMin, setDashSalaryMin] = useState('');
+    const [dashSalaryMax, setDashSalaryMax] = useState('');
+    const [dashSalaryCurrency, setDashSalaryCurrency] = useState('INR');
+    const [dashSalaryUnit, setDashSalaryUnit] = useState('YEAR');
+    const [dashShowSalary, setDashShowSalary] = useState(false);
     const [dashJobDesc, setDashJobDesc] = useState('');
     const [dashRequirements, setDashRequirements] = useState([]);
     const [dashReqInput, setDashReqInput] = useState('');
@@ -157,7 +164,13 @@ function AdminCareers() {
     const [formDepartment, setFormDepartment] = useState('Engineering');
     const [formLocation, setFormLocation] = useState('Bengaluru');
     const [formEmploymentType, setFormEmploymentType] = useState('Full-time');
+    const [formEmploymentTypeSchema, setFormEmploymentTypeSchema] = useState('FULL_TIME');
     const [formExperience, setFormExperience] = useState('2-4 Years');
+    const [formSalaryMin, setFormSalaryMin] = useState('');
+    const [formSalaryMax, setFormSalaryMax] = useState('');
+    const [formSalaryCurrency, setFormSalaryCurrency] = useState('INR');
+    const [formSalaryUnit, setFormSalaryUnit] = useState('YEAR');
+    const [formShowSalary, setFormShowSalary] = useState(false);
     const [formShortDesc, setFormShortDesc] = useState('');
     const [formResponsibilities, setFormResponsibilities] = useState('');
     const [formRequirements, setFormRequirements] = useState('');
@@ -612,6 +625,13 @@ function AdminCareers() {
                 department: dashJobDept,
                 location: dashJobLocation,
                 employmentType: dashJobType,
+                employmentTypeSchema: dashJobTypeSchema,
+                experience: dashJobExperience.trim(),
+                salaryMin: dashSalaryMin !== '' ? Number(dashSalaryMin) : null,
+                salaryMax: dashSalaryMax !== '' ? Number(dashSalaryMax) : null,
+                salaryCurrency: dashSalaryCurrency || 'INR',
+                salaryUnit: dashSalaryUnit,
+                showSalary: dashShowSalary,
                 shortDescription: sanitizeHtml(descContent),
                 requirements: dashRequirements,
                 status
@@ -639,6 +659,9 @@ function AdminCareers() {
             if (dashEditorRef.current) dashEditorRef.current.innerHTML = '';
             setDashRequirements([]);
             setDashReqInput('');
+            setDashSalaryMin('');
+            setDashSalaryMax('');
+            setDashShowSalary(false);
             fetchJobs();
             fetchActivity();
         } catch (err) {
@@ -1158,6 +1181,15 @@ function AdminCareers() {
         }
     };
 
+    const mapJobTypeToSchema = (val) => {
+        const lower = String(val || '').toLowerCase();
+        if (lower.includes('intern') || lower.includes('trainee')) return 'INTERN';
+        if (lower.includes('part')) return 'PART_TIME';
+        if (lower.includes('temp')) return 'TEMPORARY';
+        if (lower.includes('contract')) return 'CONTRACTOR';
+        return 'FULL_TIME';
+    };
+
     const handleOpenAddJobModal = () => {
         setEditingJobId(null);
         setFormTitle('');
@@ -1165,7 +1197,13 @@ function AdminCareers() {
         setFormDepartment('Engineering');
         setFormLocation('Bengaluru');
         setFormEmploymentType('Full-time');
-        setFormExperience('2-4 Years');
+        setFormEmploymentTypeSchema('FULL_TIME');
+        setFormExperience('Fresher');
+        setFormSalaryMin('');
+        setFormSalaryMax('');
+        setFormSalaryCurrency('INR');
+        setFormSalaryUnit('YEAR');
+        setFormShowSalary(false);
         setFormShortDesc('');
         setFormResponsibilities('');
         setFormRequirements('');
@@ -1182,7 +1220,13 @@ function AdminCareers() {
         setFormDepartment(job.department || 'Engineering');
         setFormLocation(job.location || 'Bengaluru');
         setFormEmploymentType(job.employmentType || 'Full-time');
+        setFormEmploymentTypeSchema(job.employmentTypeSchema || mapJobTypeToSchema(job.employmentType));
         setFormExperience(job.experience || '');
+        setFormSalaryMin(job.salaryMin !== null && job.salaryMin !== undefined ? String(job.salaryMin) : '');
+        setFormSalaryMax(job.salaryMax !== null && job.salaryMax !== undefined ? String(job.salaryMax) : '');
+        setFormSalaryCurrency(job.salaryCurrency || 'INR');
+        setFormSalaryUnit(job.salaryUnit || 'YEAR');
+        setFormShowSalary(Boolean(job.showSalary));
         setFormShortDesc(job.shortDescription || '');
         setFormResponsibilities(Array.isArray(job.responsibilities) ? job.responsibilities.join('\n') : (job.responsibilities || ''));
         setFormRequirements(Array.isArray(job.requirements) ? job.requirements.join('\n') : (job.requirements || ''));
@@ -1203,7 +1247,13 @@ function AdminCareers() {
             department: formDepartment.trim(),
             location: formLocation.trim(),
             employmentType: formEmploymentType.trim(),
+            employmentTypeSchema: formEmploymentTypeSchema,
             experience: formExperience.trim(),
+            salaryMin: formSalaryMin !== '' ? Number(formSalaryMin) : null,
+            salaryMax: formSalaryMax !== '' ? Number(formSalaryMax) : null,
+            salaryCurrency: (formSalaryCurrency || 'INR').trim().toUpperCase(),
+            salaryUnit: formSalaryUnit,
+            showSalary: formShowSalary,
             shortDescription: formShortDesc.trim(),
             responsibilities: formResponsibilities.split('\n').map(s => s.trim()).filter(Boolean),
             requirements: formRequirements.split('\n').map(s => s.trim()).filter(Boolean),
@@ -3307,7 +3357,11 @@ function AdminCareers() {
                                                     <select
                                                         className="vrm-admin-auth-input"
                                                         value={dashJobType}
-                                                        onChange={(e) => setDashJobType(e.target.value)}
+                                                        onChange={(e) => {
+                                                            const val = e.target.value;
+                                                            setDashJobType(val);
+                                                            setDashJobTypeSchema(mapJobTypeToSchema(val));
+                                                        }}
                                                     >
                                                         {(settings?.jobTypes?.length ? settings.jobTypes : [
                                                             'Full-time',
@@ -3319,6 +3373,96 @@ function AdminCareers() {
                                                         ))}
                                                     </select>
                                                 </div>
+                                            </div>
+
+                                            {/* Schema Employment Type, Experience & Optional Salary */}
+                                            <div className="row g-2 mb-3">
+                                                <div className="col-md-6">
+                                                    <label className="vrm-admin-auth-label">Schema Employment Type</label>
+                                                    <select
+                                                        className="vrm-admin-auth-input"
+                                                        value={dashJobTypeSchema}
+                                                        onChange={(e) => setDashJobTypeSchema(e.target.value)}
+                                                    >
+                                                        <option value="FULL_TIME">FULL_TIME</option>
+                                                        <option value="PART_TIME">PART_TIME</option>
+                                                        <option value="CONTRACTOR">CONTRACTOR</option>
+                                                        <option value="TEMPORARY">TEMPORARY</option>
+                                                        <option value="INTERN">INTERN</option>
+                                                    </select>
+                                                </div>
+                                                <div className="col-md-6">
+                                                    <label className="vrm-admin-auth-label">Experience</label>
+                                                    <input
+                                                        type="text"
+                                                        className="vrm-admin-auth-input"
+                                                        placeholder="e.g. Fresher, 0-1, 1-3, 3-5, 5+"
+                                                        value={dashJobExperience}
+                                                        onChange={(e) => setDashJobExperience(e.target.value)}
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            {/* Optional Salary / Stipend */}
+                                            <div className="mb-3 p-3 rounded-3" style={{ background: 'rgba(15, 23, 42, 0.5)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                                <div className="form-check form-switch d-flex align-items-center justify-content-between p-0 mb-2">
+                                                    <label className="form-check-label text-white small fw-semibold" htmlFor="dashShowSalarySwitch">
+                                                        Include Salary / Stipend (JSON-LD baseSalary)
+                                                    </label>
+                                                    <input
+                                                        className="form-check-input ms-2"
+                                                        type="checkbox"
+                                                        id="dashShowSalarySwitch"
+                                                        checked={dashShowSalary}
+                                                        onChange={(e) => setDashShowSalary(e.target.checked)}
+                                                    />
+                                                </div>
+                                                {dashShowSalary && (
+                                                    <div className="row g-2 mt-1">
+                                                        <div className="col-6 col-md-3">
+                                                            <label className="vrm-admin-auth-label">Min</label>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                className="vrm-admin-auth-input"
+                                                                placeholder="e.g. 15000"
+                                                                value={dashSalaryMin}
+                                                                onChange={(e) => setDashSalaryMin(e.target.value)}
+                                                            />
+                                                        </div>
+                                                        <div className="col-6 col-md-3">
+                                                            <label className="vrm-admin-auth-label">Max</label>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                className="vrm-admin-auth-input"
+                                                                placeholder="e.g. 25000"
+                                                                value={dashSalaryMax}
+                                                                onChange={(e) => setDashSalaryMax(e.target.value)}
+                                                            />
+                                                        </div>
+                                                        <div className="col-6 col-md-3">
+                                                            <label className="vrm-admin-auth-label">Currency</label>
+                                                            <input
+                                                                type="text"
+                                                                className="vrm-admin-auth-input"
+                                                                value={dashSalaryCurrency}
+                                                                onChange={(e) => setDashSalaryCurrency(e.target.value.toUpperCase())}
+                                                            />
+                                                        </div>
+                                                        <div className="col-6 col-md-3">
+                                                            <label className="vrm-admin-auth-label">Unit</label>
+                                                            <select
+                                                                className="vrm-admin-auth-input"
+                                                                value={dashSalaryUnit}
+                                                                onChange={(e) => setDashSalaryUnit(e.target.value)}
+                                                            >
+                                                                <option value="MONTH">MONTH</option>
+                                                                <option value="YEAR">YEAR</option>
+                                                            </select>
+                                                        </div>
+                                                    </div>
+                                                )}
                                             </div>
 
                                             {/* Job Description (Rich Text) */}
@@ -5353,15 +5497,106 @@ function AdminCareers() {
                             </div>
                             <div className="col-md-4">
                                 <label className="form-label">Employment Type</label>
-                                <select className="form-select" value={formEmploymentType} onChange={(e) => setFormEmploymentType(e.target.value)}>
+                                <select
+                                    className="form-select"
+                                    value={formEmploymentType}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFormEmploymentType(val);
+                                        setFormEmploymentTypeSchema(mapJobTypeToSchema(val));
+                                    }}
+                                >
                                     <option value="Full-time">Full-time</option>
+                                    <option value="Part-time">Part-time</option>
                                     <option value="Internship">Internship</option>
                                     <option value="Contract">Contract</option>
                                 </select>
                             </div>
-                            <div className="col-12">
+                            <div className="col-md-6">
+                                <label className="form-label">Schema Employment Type (JSON-LD)</label>
+                                <select
+                                    className="form-select"
+                                    value={formEmploymentTypeSchema}
+                                    onChange={(e) => setFormEmploymentTypeSchema(e.target.value)}
+                                >
+                                    <option value="FULL_TIME">FULL_TIME</option>
+                                    <option value="PART_TIME">PART_TIME</option>
+                                    <option value="CONTRACTOR">CONTRACTOR</option>
+                                    <option value="TEMPORARY">TEMPORARY</option>
+                                    <option value="INTERN">INTERN</option>
+                                </select>
+                            </div>
+                            <div className="col-md-6">
                                 <label className="form-label">Experience</label>
-                                <input type="text" className="form-control" value={formExperience} onChange={(e) => setFormExperience(e.target.value)} />
+                                <input
+                                    type="text"
+                                    className="form-control"
+                                    placeholder="e.g. Fresher, 0-1, 1-3, 3-5, 5+"
+                                    value={formExperience}
+                                    onChange={(e) => setFormExperience(e.target.value)}
+                                />
+                            </div>
+                            <div className="col-12">
+                                <div className="p-3 rounded-3" style={{ background: 'rgba(15, 23, 42, 0.6)', border: '1px solid rgba(255,255,255,0.1)' }}>
+                                    <div className="form-check form-switch d-flex align-items-center justify-content-between p-0 mb-2">
+                                        <label className="form-check-label text-white small fw-semibold" htmlFor="modalShowSalarySwitch">
+                                            Show Salary / Stipend (emits JSON-LD baseSalary)
+                                        </label>
+                                        <input
+                                            className="form-check-input ms-2"
+                                            type="checkbox"
+                                            id="modalShowSalarySwitch"
+                                            checked={formShowSalary}
+                                            onChange={(e) => setFormShowSalary(e.target.checked)}
+                                        />
+                                    </div>
+                                    {formShowSalary && (
+                                        <div className="row g-2 mt-1">
+                                            <div className="col-6 col-md-3">
+                                                <label className="form-label small mb-1">Salary Min</label>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    className="form-control"
+                                                    placeholder="e.g. 15000"
+                                                    value={formSalaryMin}
+                                                    onChange={(e) => setFormSalaryMin(e.target.value)}
+                                                />
+                                            </div>
+                                            <div className="col-6 col-md-3">
+                                                <label className="form-label small mb-1">Salary Max</label>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    className="form-control"
+                                                    placeholder="e.g. 25000"
+                                                    value={formSalaryMax}
+                                                    onChange={(e) => setFormSalaryMax(e.target.value)}
+                                                />
+                                            </div>
+                                            <div className="col-6 col-md-3">
+                                                <label className="form-label small mb-1">Currency</label>
+                                                <input
+                                                    type="text"
+                                                    className="form-control"
+                                                    value={formSalaryCurrency}
+                                                    onChange={(e) => setFormSalaryCurrency(e.target.value.toUpperCase())}
+                                                />
+                                            </div>
+                                            <div className="col-6 col-md-3">
+                                                <label className="form-label small mb-1">Unit</label>
+                                                <select
+                                                    className="form-select"
+                                                    value={formSalaryUnit}
+                                                    onChange={(e) => setFormSalaryUnit(e.target.value)}
+                                                >
+                                                    <option value="MONTH">MONTH</option>
+                                                    <option value="YEAR">YEAR</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
                             </div>
                             <div className="col-12">
                                 <label className="form-label">Short Description <span className="text-danger">*</span></label>

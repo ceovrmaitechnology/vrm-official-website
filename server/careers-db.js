@@ -195,6 +195,26 @@ function saveJob(jobData, existingId = null) {
     validThrough = validDate.toISOString();
   }
 
+  const VALID_SCHEMA_TYPES = new Set(['FULL_TIME', 'PART_TIME', 'CONTRACTOR', 'TEMPORARY', 'INTERN']);
+  const rawSchemaType = String(jobData.employmentTypeSchema || jobData.employmentType || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  let normalizedSchemaType = VALID_SCHEMA_TYPES.has(rawSchemaType) ? rawSchemaType : null;
+  if (!normalizedSchemaType) {
+    const lowerType = String(jobData.employmentType || '').toLowerCase();
+    if (lowerType.includes('intern') || lowerType.includes('trainee')) normalizedSchemaType = 'INTERN';
+    else if (lowerType.includes('part')) normalizedSchemaType = 'PART_TIME';
+    else if (lowerType.includes('temp')) normalizedSchemaType = 'TEMPORARY';
+    else if (lowerType.includes('contract')) normalizedSchemaType = 'CONTRACTOR';
+    else normalizedSchemaType = 'FULL_TIME';
+  }
+
+  const parsedMin = jobData.salaryMin !== undefined && jobData.salaryMin !== null && jobData.salaryMin !== '' ? Number(jobData.salaryMin) : null;
+  const parsedMax = jobData.salaryMax !== undefined && jobData.salaryMax !== null && jobData.salaryMax !== '' ? Number(jobData.salaryMax) : null;
+  const salaryMin = Number.isFinite(parsedMin) && parsedMin > 0 ? parsedMin : null;
+  const salaryMax = Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : null;
+  const salaryCurrency = (jobData.salaryCurrency || 'INR').trim().toUpperCase() || 'INR';
+  const salaryUnit = String(jobData.salaryUnit || 'YEAR').trim().toUpperCase() === 'MONTH' ? 'MONTH' : 'YEAR';
+  const showSalary = Boolean(jobData.showSalary) && (salaryMin !== null || salaryMax !== null);
+
   const cleanJob = {
     id: existingId ? String(existingId) : `job_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
     slug,
@@ -202,7 +222,13 @@ function saveJob(jobData, existingId = null) {
     department: (jobData.department || '').trim(),
     location: (jobData.location || 'Bengaluru').trim(), // Bengaluru / Madurai / Remote
     employmentType: (jobData.employmentType || 'Full-time').trim(), // Full-time / Internship / Contract
+    employmentTypeSchema: normalizedSchemaType,
     experience: (jobData.experience || '').trim(),
+    salaryMin,
+    salaryMax,
+    salaryCurrency,
+    salaryUnit,
+    showSalary,
     shortDescription: (jobData.shortDescription || '').trim(),
     responsibilities: formatList(jobData.responsibilities),
     requirements: formatList(jobData.requirements),
@@ -1201,14 +1227,103 @@ function escapeHtml(str) {
     .replaceAll("'", '&#039;');
 }
 
+const OFFICE_ADDRESS_BENGALURU = {
+  '@type': 'PostalAddress',
+  streetAddress: 'GoodWorks Infinity Park, 21, 2nd Main Rd, Electronic City Phase I',
+  addressLocality: 'Bengaluru',
+  addressRegion: 'Karnataka',
+  postalCode: '560100',
+  addressCountry: 'IN'
+};
+
+const OFFICE_ADDRESS_MADURAI = {
+  '@type': 'PostalAddress',
+  streetAddress: 'Door No.209, 1st Floor, No.147, 5th St, Poriyalar Nagar, Tiruppalai',
+  addressLocality: 'Madurai',
+  addressRegion: 'Tamil Nadu',
+  postalCode: '625014',
+  addressCountry: 'IN'
+};
+
+function mapExperienceToMonths(experienceStr) {
+  if (experienceStr === undefined || experienceStr === null) return undefined;
+  const raw = String(experienceStr).trim().toLowerCase();
+  if (!raw) return undefined;
+
+  if (raw === '0' || raw.includes('fresher')) {
+    return { '@type': 'OccupationalExperienceRequirements', monthsOfExperience: 0 };
+  }
+
+  // Match month ranges like "6 months", "6-12 months"
+  const monthMatch = raw.match(/^(\d+)\s*(?:-\s*\d+|\+)?\s*(?:months?|mos?)$/i);
+  if (monthMatch) {
+    return { '@type': 'OccupationalExperienceRequirements', monthsOfExperience: parseInt(monthMatch[1], 10) };
+  }
+
+  // Match year ranges like "0-1", "1-3", "3-5", "5+", "2-4 Years", "3 years"
+  const yearMatch = raw.match(/^(\d+)\s*(?:-\s*\d+|\+)?\s*(?:years?|yrs?)?$/i);
+  if (yearMatch) {
+    const lowerYears = parseInt(yearMatch[1], 10);
+    return { '@type': 'OccupationalExperienceRequirements', monthsOfExperience: lowerYears * 12 };
+  }
+
+  return undefined;
+}
+
+function normalizeEmploymentTypeForSchema(job) {
+  const valid = new Set(['FULL_TIME', 'PART_TIME', 'CONTRACTOR', 'TEMPORARY', 'INTERN']);
+  const explicit = String(job.employmentTypeSchema || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (valid.has(explicit)) return explicit;
+
+  const raw = String(job.employmentType || '').trim();
+  const upper = raw.toUpperCase().replace(/[\s-]+/g, '_');
+  if (valid.has(upper)) return upper;
+
+  const lower = raw.toLowerCase();
+  if (lower.includes('intern') || lower.includes('trainee')) return 'INTERN';
+  if (lower.includes('part')) return 'PART_TIME';
+  if (lower.includes('temp')) return 'TEMPORARY';
+  if (lower.includes('contract')) return 'CONTRACTOR';
+  return 'FULL_TIME';
+}
+
+function buildBaseSalarySchema(job) {
+  if (!job.showSalary) return undefined;
+  const minVal = job.salaryMin !== undefined && job.salaryMin !== null && job.salaryMin !== '' ? Number(job.salaryMin) : NaN;
+  const maxVal = job.salaryMax !== undefined && job.salaryMax !== null && job.salaryMax !== '' ? Number(job.salaryMax) : NaN;
+  const hasMin = Number.isFinite(minVal) && minVal > 0;
+  const hasMax = Number.isFinite(maxVal) && maxVal > 0;
+  if (!hasMin && !hasMax) return undefined;
+
+  const valueObj = {
+    '@type': 'QuantitativeValue',
+    unitText: String(job.salaryUnit || 'YEAR').toUpperCase() === 'MONTH' ? 'MONTH' : 'YEAR'
+  };
+  if (hasMin && hasMax) {
+    valueObj.minValue = Math.min(minVal, maxVal);
+    valueObj.maxValue = Math.max(minVal, maxVal);
+  } else {
+    valueObj.value = hasMin ? minVal : maxVal;
+  }
+
+  return {
+    '@type': 'MonetaryAmount',
+    currency: (job.salaryCurrency || 'INR').toUpperCase(),
+    value: valueObj
+  };
+}
+
 function injectJobPrerenderMeta(html, job) {
   const CANONICAL_ORIGIN = 'https://www.vrmaitechnology.com';
   const jobUrl = `${CANONICAL_ORIGIN}/careers/${job.slug}`;
   const jobTitle = `${job.title} | Careers | VRM AI Technology`;
   const metaDesc = (job.shortDescription || `${job.title} opening at VRM AI Technology in ${job.location}. Apply today.`).slice(0, 155);
 
-  const employmentTypeSchema = job.employmentType === 'Full-time' ? 'FULL_TIME' :
-                               job.employmentType === 'Internship' ? 'INTERN' : 'CONTRACTOR';
+  const locLower = String(job.location || '').trim().toLowerCase();
+  const isRemote = locLower === 'remote' || locLower.includes('remote');
+  const isMadurai = locLower.includes('madurai');
+
+  const employmentTypeSchema = normalizeEmploymentTypeForSchema(job);
 
   const jobPostingSchema = {
     '@context': 'https://schema.org',
@@ -1224,21 +1339,17 @@ function injectJobPrerenderMeta(html, job) {
       sameAs: CANONICAL_ORIGIN,
       logo: `${CANONICAL_ORIGIN}/assets/images/logo/logo-header.webp`
     },
-    jobLocation: job.location === 'Remote' ? undefined : {
+    jobLocation: isRemote ? undefined : {
       '@type': 'Place',
-      address: {
-        '@type': 'PostalAddress',
-        addressLocality: job.location === 'Bengaluru' ? 'Bengaluru' : 'Madurai',
-        addressRegion: job.location === 'Bengaluru' ? 'Karnataka' : 'Tamil Nadu',
-        addressCountry: 'IN'
-      }
+      address: isMadurai ? OFFICE_ADDRESS_MADURAI : OFFICE_ADDRESS_BENGALURU
     },
-    applicantLocationRequirements: job.location === 'Remote' ? {
+    applicantLocationRequirements: isRemote ? {
       '@type': 'Country',
-      name: 'India'
+      name: 'IN'
     } : undefined,
-    jobLocationType: job.location === 'Remote' ? 'TELECOMMUTE' : undefined,
-    experienceRequirements: job.experience || undefined,
+    jobLocationType: isRemote ? 'TELECOMMUTE' : undefined,
+    experienceRequirements: mapExperienceToMonths(job.experience),
+    baseSalary: buildBaseSalarySchema(job),
     occupationalCategory: job.department || undefined
   };
 
