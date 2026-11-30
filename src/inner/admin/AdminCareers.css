@@ -2525,3 +2525,52 @@ body:has(.admin-careers) .progress-wrap,
     height: 600px;
   }
 }
+
+/* Custom Accessible Toggle Switch (44x24px) for Admin Job Salary Control */
+.admin-careers button.vrm-toggle-switch,
+.vrm-dark-modal button.vrm-toggle-switch {
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  width: 44px !important;
+  min-width: 44px !important;
+  max-width: 44px !important;
+  height: 24px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 9999px !important;
+  background-color: #334155 !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  cursor: pointer !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease !important;
+  flex-shrink: 0 !important;
+}
+
+.admin-careers button.vrm-toggle-switch.on,
+.vrm-dark-modal button.vrm-toggle-switch.on {
+  background-color: #3b82f6 !important;
+  border-color: #60a5fa !important;
+}
+
+.admin-careers button.vrm-toggle-switch:focus-visible,
+.vrm-dark-modal button.vrm-toggle-switch:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.45) !important;
+}
+
+.vrm-toggle-switch .vrm-toggle-thumb {
+  position: absolute !important;
+  top: 2px !important;
+  left: 2px !important;
+  width: 18px !important;
+  height: 18px !important;
+  border-radius: 50% !important;
+  background-color: #ffffff !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35) !important;
+  transition: transform 0.2s ease !important;
+  pointer-events: none !important;
+}
+
+.vrm-toggle-switch.on .vrm-toggle-thumb {
+  transform: translateX(20px) !important;
+}

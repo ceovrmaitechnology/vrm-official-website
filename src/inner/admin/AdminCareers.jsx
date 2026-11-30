@@ -3405,61 +3405,75 @@ function AdminCareers() {
 
                                             {/* Optional Salary / Stipend */}
                                             <div className="mb-3 p-3 rounded-3" style={{ background: 'rgba(15, 23, 42, 0.5)', border: '1px solid rgba(255,255,255,0.08)' }}>
-                                                <div className="form-check form-switch d-flex align-items-center justify-content-between p-0 mb-2">
-                                                    <label className="form-check-label text-white small fw-semibold" htmlFor="dashShowSalarySwitch">
-                                                        Include Salary / Stipend (JSON-LD baseSalary)
-                                                    </label>
-                                                    <input
-                                                        className="form-check-input ms-2"
-                                                        type="checkbox"
+                                                <div className="d-flex align-items-center gap-3">
+                                                    <button
+                                                        type="button"
+                                                        role="switch"
                                                         id="dashShowSalarySwitch"
-                                                        checked={dashShowSalary}
-                                                        onChange={(e) => setDashShowSalary(e.target.checked)}
-                                                    />
+                                                        aria-checked={dashShowSalary}
+                                                        aria-label="Show Salary or Stipend"
+                                                        className={`vrm-toggle-switch ${dashShowSalary ? 'on' : ''}`}
+                                                        onClick={() => setDashShowSalary(prev => !prev)}
+                                                    >
+                                                        <span className="vrm-toggle-thumb" />
+                                                    </button>
+                                                    <label
+                                                        htmlFor="dashShowSalarySwitch"
+                                                        className="text-white small fw-semibold mb-0"
+                                                        style={{ cursor: 'pointer' }}
+                                                        onClick={() => setDashShowSalary(prev => !prev)}
+                                                    >
+                                                        Show Salary / Stipend (emits JSON-LD baseSalary)
+                                                    </label>
                                                 </div>
                                                 {dashShowSalary && (
-                                                    <div className="row g-2 mt-1">
-                                                        <div className="col-6 col-md-3">
-                                                            <label className="vrm-admin-auth-label">Min</label>
-                                                            <input
-                                                                type="number"
-                                                                min="0"
-                                                                className="vrm-admin-auth-input"
-                                                                placeholder="e.g. 15000"
-                                                                value={dashSalaryMin}
-                                                                onChange={(e) => setDashSalaryMin(e.target.value)}
-                                                            />
+                                                    <div className="mt-3">
+                                                        <div className="row g-2">
+                                                            <div className="col-6 col-md-3">
+                                                                <label className="vrm-admin-auth-label">Salary Min</label>
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    className="vrm-admin-auth-input"
+                                                                    placeholder="e.g. 15000"
+                                                                    value={dashSalaryMin}
+                                                                    onChange={(e) => setDashSalaryMin(e.target.value)}
+                                                                />
+                                                            </div>
+                                                            <div className="col-6 col-md-3">
+                                                                <label className="vrm-admin-auth-label">Salary Max</label>
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    className="vrm-admin-auth-input"
+                                                                    placeholder="e.g. 25000"
+                                                                    value={dashSalaryMax}
+                                                                    onChange={(e) => setDashSalaryMax(e.target.value)}
+                                                                />
+                                                            </div>
+                                                            <div className="col-6 col-md-3">
+                                                                <label className="vrm-admin-auth-label">Currency</label>
+                                                                <input
+                                                                    type="text"
+                                                                    className="vrm-admin-auth-input"
+                                                                    value={dashSalaryCurrency}
+                                                                    onChange={(e) => setDashSalaryCurrency(e.target.value.toUpperCase())}
+                                                                />
+                                                            </div>
+                                                            <div className="col-6 col-md-3">
+                                                                <label className="vrm-admin-auth-label">Unit</label>
+                                                                <select
+                                                                    className="vrm-admin-auth-input"
+                                                                    value={dashSalaryUnit}
+                                                                    onChange={(e) => setDashSalaryUnit(e.target.value)}
+                                                                >
+                                                                    <option value="MONTH">MONTH</option>
+                                                                    <option value="YEAR">YEAR</option>
+                                                                </select>
+                                                            </div>
                                                         </div>
-                                                        <div className="col-6 col-md-3">
-                                                            <label className="vrm-admin-auth-label">Max</label>
-                                                            <input
-                                                                type="number"
-                                                                min="0"
-                                                                className="vrm-admin-auth-input"
-                                                                placeholder="e.g. 25000"
-                                                                value={dashSalaryMax}
-                                                                onChange={(e) => setDashSalaryMax(e.target.value)}
-                                                            />
-                                                        </div>
-                                                        <div className="col-6 col-md-3">
-                                                            <label className="vrm-admin-auth-label">Currency</label>
-                                                            <input
-                                                                type="text"
-                                                                className="vrm-admin-auth-input"
-                                                                value={dashSalaryCurrency}
-                                                                onChange={(e) => setDashSalaryCurrency(e.target.value.toUpperCase())}
-                                                            />
-                                                        </div>
-                                                        <div className="col-6 col-md-3">
-                                                            <label className="vrm-admin-auth-label">Unit</label>
-                                                            <select
-                                                                className="vrm-admin-auth-input"
-                                                                value={dashSalaryUnit}
-                                                                onChange={(e) => setDashSalaryUnit(e.target.value)}
-                                                            >
-                                                                <option value="MONTH">MONTH</option>
-                                                                <option value="YEAR">YEAR</option>
-                                                            </select>
+                                                        <div className="text-muted mt-2" style={{ fontSize: '12px' }}>
+                                                            Only enter real salary/stipend. Leave off if not disclosed.
                                                         </div>
                                                     </div>
                                                 )}
@@ -5538,61 +5552,75 @@ function AdminCareers() {
                             </div>
                             <div className="col-12">
                                 <div className="p-3 rounded-3" style={{ background: 'rgba(15, 23, 42, 0.6)', border: '1px solid rgba(255,255,255,0.1)' }}>
-                                    <div className="form-check form-switch d-flex align-items-center justify-content-between p-0 mb-2">
-                                        <label className="form-check-label text-white small fw-semibold" htmlFor="modalShowSalarySwitch">
+                                    <div className="d-flex align-items-center gap-3">
+                                        <button
+                                            type="button"
+                                            role="switch"
+                                            id="modalShowSalarySwitch"
+                                            aria-checked={formShowSalary}
+                                            aria-label="Show Salary or Stipend"
+                                            className={`vrm-toggle-switch ${formShowSalary ? 'on' : ''}`}
+                                            onClick={() => setFormShowSalary(prev => !prev)}
+                                        >
+                                            <span className="vrm-toggle-thumb" />
+                                        </button>
+                                        <label
+                                            htmlFor="modalShowSalarySwitch"
+                                            className="text-white small fw-semibold mb-0"
+                                            style={{ cursor: 'pointer' }}
+                                            onClick={() => setFormShowSalary(prev => !prev)}
+                                        >
                                             Show Salary / Stipend (emits JSON-LD baseSalary)
                                         </label>
-                                        <input
-                                            className="form-check-input ms-2"
-                                            type="checkbox"
-                                            id="modalShowSalarySwitch"
-                                            checked={formShowSalary}
-                                            onChange={(e) => setFormShowSalary(e.target.checked)}
-                                        />
                                     </div>
                                     {formShowSalary && (
-                                        <div className="row g-2 mt-1">
-                                            <div className="col-6 col-md-3">
-                                                <label className="form-label small mb-1">Salary Min</label>
-                                                <input
-                                                    type="number"
-                                                    min="0"
-                                                    className="form-control"
-                                                    placeholder="e.g. 15000"
-                                                    value={formSalaryMin}
-                                                    onChange={(e) => setFormSalaryMin(e.target.value)}
-                                                />
+                                        <div className="mt-3">
+                                            <div className="row g-2">
+                                                <div className="col-6 col-md-3">
+                                                    <label className="form-label small mb-1">Salary Min</label>
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        className="form-control"
+                                                        placeholder="e.g. 15000"
+                                                        value={formSalaryMin}
+                                                        onChange={(e) => setFormSalaryMin(e.target.value)}
+                                                    />
+                                                </div>
+                                                <div className="col-6 col-md-3">
+                                                    <label className="form-label small mb-1">Salary Max</label>
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        className="form-control"
+                                                        placeholder="e.g. 25000"
+                                                        value={formSalaryMax}
+                                                        onChange={(e) => setFormSalaryMax(e.target.value)}
+                                                    />
+                                                </div>
+                                                <div className="col-6 col-md-3">
+                                                    <label className="form-label small mb-1">Currency</label>
+                                                    <input
+                                                        type="text"
+                                                        className="form-control"
+                                                        value={formSalaryCurrency}
+                                                        onChange={(e) => setFormSalaryCurrency(e.target.value.toUpperCase())}
+                                                    />
+                                                </div>
+                                                <div className="col-6 col-md-3">
+                                                    <label className="form-label small mb-1">Unit</label>
+                                                    <select
+                                                        className="form-select"
+                                                        value={formSalaryUnit}
+                                                        onChange={(e) => setFormSalaryUnit(e.target.value)}
+                                                    >
+                                                        <option value="MONTH">MONTH</option>
+                                                        <option value="YEAR">YEAR</option>
+                                                    </select>
+                                                </div>
                                             </div>
-                                            <div className="col-6 col-md-3">
-                                                <label className="form-label small mb-1">Salary Max</label>
-                                                <input
-                                                    type="number"
-                                                    min="0"
-                                                    className="form-control"
-                                                    placeholder="e.g. 25000"
-                                                    value={formSalaryMax}
-                                                    onChange={(e) => setFormSalaryMax(e.target.value)}
-                                                />
-                                            </div>
-                                            <div className="col-6 col-md-3">
-                                                <label className="form-label small mb-1">Currency</label>
-                                                <input
-                                                    type="text"
-                                                    className="form-control"
-                                                    value={formSalaryCurrency}
-                                                    onChange={(e) => setFormSalaryCurrency(e.target.value.toUpperCase())}
-                                                />
-                                            </div>
-                                            <div className="col-6 col-md-3">
-                                                <label className="form-label small mb-1">Unit</label>
-                                                <select
-                                                    className="form-select"
-                                                    value={formSalaryUnit}
-                                                    onChange={(e) => setFormSalaryUnit(e.target.value)}
-                                                >
-                                                    <option value="MONTH">MONTH</option>
-                                                    <option value="YEAR">YEAR</option>
-                                                </select>
+                                            <div className="text-muted mt-2" style={{ fontSize: '12px' }}>
+                                                Only enter real salary/stipend. Leave off if not disclosed.
                                             </div>
                                         </div>
                                     )}
