@@ -176,6 +176,15 @@ function AdminCareers() {
     const [formRequirements, setFormRequirements] = useState('');
     const [formJobStatus, setFormJobStatus] = useState('draft');
     const [formApplyEmail] = useState('contactus@vrmaitechnology.com');
+    const shortDescRef = useRef(null);
+    const responsibilitiesRef = useRef(null);
+    const requirementsRef = useRef(null);
+
+    const autoGrowTextarea = useCallback((el) => {
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = `${el.scrollHeight}px`;
+    }, []);
     const [formApplyLink, setFormApplyLink] = useState('');
 
     // Applications State
@@ -1235,6 +1244,16 @@ function AdminCareers() {
         setJobFormError('');
         setShowEditJobModal(true);
     };
+
+    useEffect(() => {
+        if (!showEditJobModal) return;
+        const rafId = requestAnimationFrame(() => {
+            autoGrowTextarea(shortDescRef.current);
+            autoGrowTextarea(responsibilitiesRef.current);
+            autoGrowTextarea(requirementsRef.current);
+        });
+        return () => cancelAnimationFrame(rafId);
+    }, [showEditJobModal, editingJobId, autoGrowTextarea]);
 
     const handleSaveJob = async (e) => {
         e.preventDefault();
@@ -5470,8 +5489,8 @@ function AdminCareers() {
             </Modal>
 
             {/* Add / Edit Job Modal */}
-            <Modal show={showEditJobModal} onHide={() => setShowEditJobModal(false)} size="lg" centered className="vrm-dark-modal">
-                <form onSubmit={handleSaveJob}>
+            <Modal show={showEditJobModal} onHide={() => setShowEditJobModal(false)} size="lg" centered scrollable className="vrm-dark-modal vrm-job-edit-modal">
+                <form onSubmit={handleSaveJob} className="d-flex flex-column" style={{ maxHeight: 'inherit', overflow: 'hidden' }}>
                     <Modal.Header closeButton>
                         <Modal.Title>{editingJobId ? 'Edit Job Opening' : 'Post New Job Opening'}</Modal.Title>
                     </Modal.Header>
@@ -5628,15 +5647,40 @@ function AdminCareers() {
                             </div>
                             <div className="col-12">
                                 <label className="form-label">Short Description <span className="text-danger">*</span></label>
-                                <textarea className="form-control" rows={2} value={formShortDesc} onChange={(e) => setFormShortDesc(e.target.value)} required />
+                                <textarea
+                                    ref={shortDescRef}
+                                    className="form-control vrm-autogrow-textarea vrm-autogrow-short"
+                                    value={formShortDesc}
+                                    onChange={(e) => {
+                                        setFormShortDesc(e.target.value);
+                                        autoGrowTextarea(e.target);
+                                    }}
+                                    required
+                                />
                             </div>
                             <div className="col-12">
                                 <label className="form-label">Key Responsibilities (one per line)</label>
-                                <textarea className="form-control font-monospace small" rows={3} value={formResponsibilities} onChange={(e) => setFormResponsibilities(e.target.value)} />
+                                <textarea
+                                    ref={responsibilitiesRef}
+                                    className="form-control font-monospace vrm-autogrow-textarea vrm-autogrow-list"
+                                    value={formResponsibilities}
+                                    onChange={(e) => {
+                                        setFormResponsibilities(e.target.value);
+                                        autoGrowTextarea(e.target);
+                                    }}
+                                />
                             </div>
                             <div className="col-12">
                                 <label className="form-label">Requirements (one per line)</label>
-                                <textarea className="form-control font-monospace small" rows={3} value={formRequirements} onChange={(e) => setFormRequirements(e.target.value)} />
+                                <textarea
+                                    ref={requirementsRef}
+                                    className="form-control font-monospace vrm-autogrow-textarea vrm-autogrow-list"
+                                    value={formRequirements}
+                                    onChange={(e) => {
+                                        setFormRequirements(e.target.value);
+                                        autoGrowTextarea(e.target);
+                                    }}
+                                />
                             </div>
                             <div className="col-md-6">
                                 <label className="form-label">Apply Email</label>
