@@ -149,8 +149,19 @@ function Careers() {
         }
     ];
 
-    const categories = ['All', ...new Set(gallery.map(g => g.category).filter(Boolean))];
-    const filteredGallery = activeCategory === 'All' ? gallery : gallery.filter(g => g.category === activeCategory);
+    const categories = (() => {
+        const seen = new Map();
+        for (const g of gallery) {
+            const c = String(g.category || '').trim();
+            if (!c) continue;
+            const key = c.toLowerCase();
+            if (!seen.has(key)) seen.set(key, c);
+        }
+        return ['All', ...Array.from(seen.values())];
+    })();
+    const filteredGallery = activeCategory === 'All'
+        ? gallery
+        : gallery.filter(g => String(g.category || '').trim().toLowerCase() === activeCategory.toLowerCase());
 
     return (
         <div className='careers-page'>
@@ -279,7 +290,7 @@ function Careers() {
                                                 flex: '0 0 auto'
                                             }}
                                         >
-                                            {cat} {cat === 'All' ? `(${gallery.length})` : `(${gallery.filter(g => g.category === cat).length})`}
+                                            {cat} {cat === 'All' ? `(${gallery.length})` : `(${gallery.filter(g => String(g.category || '').trim().toLowerCase() === cat.toLowerCase()).length})`}
                                         </button>
                                     ))}
                                 </div>
@@ -362,11 +373,18 @@ function Careers() {
                                             )}
                                         </div>
                                         <div className="card-body p-4 d-flex flex-column justify-content-between">
-                                            {photo.caption && (
-                                                <p className="card-text text-dark fw-semibold mb-2" style={{ fontSize: '15px', lineHeight: '1.4' }}>
-                                                    {photo.caption}
-                                                </p>
-                                            )}
+                                            <div>
+                                                {photo.event && (
+                                                    <div className="text-primary fw-semibold mb-1" style={{ fontSize: '12px' }}>
+                                                        <i className="fas fa-tag me-1"></i> {photo.event}
+                                                    </div>
+                                                )}
+                                                {photo.caption && (
+                                                    <p className="card-text text-dark fw-semibold mb-2" style={{ fontSize: '15px', lineHeight: '1.4' }}>
+                                                        {photo.caption}
+                                                    </p>
+                                                )}
+                                            </div>
                                             <div className="d-flex align-items-center justify-content-between text-muted small mt-2 pt-2 border-top">
                                                 <span><i className="far fa-calendar-alt text-primary me-1"></i> {photo.eventDate || (photo.createdAt || '').slice(0, 10)}</span>
                                                 <span className="text-primary fw-semibold" onClick={(e) => { e.stopPropagation(); setLightboxPhoto(photo); }}>

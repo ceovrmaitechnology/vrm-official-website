@@ -2733,3 +2733,67 @@ body:has(.admin-careers) .progress-wrap,
   padding: 7px 10px !important;
   height: auto !important;
 }
+
+/* Select-or-Type Combobox (Dark Theme) */
+.vrm-combobox-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.vrm-combobox-input-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.vrm-combobox-input {
+  padding-right: 34px !important;
+  width: 100% !important;
+}
+
+.vrm-combobox-chevron {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #94a3b8;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 4px;
+  line-height: 1;
+  user-select: none;
+}
+
+.vrm-combobox-chevron:hover {
+  color: #ffffff;
+}
+
+.vrm-combobox-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 1080;
+  background-color: #0f172a;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  max-height: 210px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.vrm-combobox-option {
+  padding: 8px 12px;
+  font-size: 13.5px;
+  color: #e2e8f0;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.vrm-combobox-option:hover,
+.vrm-combobox-option.active {
+  background-color: rgba(59, 130, 246, 0.22);
+  color: #ffffff;
+}

@@ -215,12 +215,17 @@ function saveJob(jobData, existingId = null) {
   const salaryUnit = String(jobData.salaryUnit || 'YEAR').trim().toUpperCase() === 'MONTH' ? 'MONTH' : 'YEAR';
   const showSalary = Boolean(jobData.showSalary) && (salaryMin !== null || salaryMax !== null);
 
+  const sanitizeField = (val, fallback = '') => {
+    const clean = String(val ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return clean ? clean.slice(0, 60) : fallback;
+  };
+
   const cleanJob = {
     id: existingId ? String(existingId) : `job_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
     slug,
     title: (jobData.title || '').trim(),
-    department: (jobData.department || '').trim(),
-    location: (jobData.location || 'Bengaluru').trim(), // Bengaluru / Madurai / Remote
+    department: sanitizeField(jobData.department, ''),
+    location: sanitizeField(jobData.location, 'Bengaluru'), // Bengaluru / Madurai / Remote / custom
     employmentType: (jobData.employmentType || 'Full-time').trim(), // Full-time / Internship / Contract
     employmentTypeSchema: normalizedSchemaType,
     experience: (jobData.experience || '').trim(),
@@ -946,7 +951,12 @@ function getGalleryItemById(id) {
   return all.find(g => String(g.id) === String(id)) || null;
 }
 
-async function processAndSaveGalleryImage({ fileBuffer, originalName, caption, category, eventDate, altText, status }) {
+function sanitizeGalleryTag(val, fallback = '') {
+  const clean = String(val ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return clean ? clean.slice(0, 60) : fallback;
+}
+
+async function processAndSaveGalleryImage({ fileBuffer, originalName, caption, category, event, eventDate, altText, status }) {
   if (!fileBuffer || !Buffer.isBuffer(fileBuffer)) {
     throw new Error('Valid image file buffer is required.');
   }
@@ -987,14 +997,15 @@ async function processAndSaveGalleryImage({ fileBuffer, originalName, caption, c
   fs.writeFileSync(thumbFilePath, thumbImageBuffer);
 
   const allGallery = readGalleryRaw();
-  const validCategories = ['Fun Friday', 'Festival', 'Team Event', 'Office'];
-  const cleanCategory = validCategories.includes(category) ? category : 'Team Event';
+  const cleanCategory = sanitizeGalleryTag(category, 'Team Event');
+  const cleanEvent = sanitizeGalleryTag(event, '');
   const cleanStatus = status === 'hidden' ? 'hidden' : 'published';
 
   const newItem = {
     id: `gal_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
     caption: String(caption || '').trim(),
     category: cleanCategory,
+    event: cleanEvent,
     eventDate: eventDate || new Date().toISOString().slice(0, 10),
     altText: String(altText || caption || 'Life at VRM AI Technology').trim(),
     status: cleanStatus,
@@ -1027,8 +1038,11 @@ function updateGalleryItem(id, updates = {}) {
   if (updates.altText !== undefined) item.altText = String(updates.altText).trim();
   if (updates.eventDate !== undefined) item.eventDate = updates.eventDate;
   if (updates.category !== undefined) {
-    const valid = ['Fun Friday', 'Festival', 'Team Event', 'Office'];
-    if (valid.includes(updates.category)) item.category = updates.category;
+    const cleanCat = sanitizeGalleryTag(updates.category, '');
+    if (cleanCat) item.category = cleanCat;
+  }
+  if (updates.event !== undefined) {
+    item.event = sanitizeGalleryTag(updates.event, '');
   }
   if (updates.status !== undefined) {
     if (['published', 'hidden'].includes(updates.status)) item.status = updates.status;
@@ -1319,9 +1333,21 @@ function injectJobPrerenderMeta(html, job) {
   const jobTitle = `${job.title} | Careers | VRM AI Technology`;
   const metaDesc = (job.shortDescription || `${job.title} opening at VRM AI Technology in ${job.location}. Apply today.`).slice(0, 155);
 
-  const locLower = String(job.location || '').trim().toLowerCase();
-  const isRemote = locLower === 'remote' || locLower.includes('remote');
-  const isMadurai = locLower.includes('madurai');
+  const rawLocation = sanitizeGalleryTag(job.location, 'Bengaluru');
+  const locLower = rawLocation.toLowerCase();
+  const isRemote = locLower === 'remote';
+  const isMadurai = locLower === 'madurai';
+  const isBengaluru = locLower === 'bengaluru' || locLower === 'bangalore';
+
+  const resolvedAddress = isMadurai
+    ? OFFICE_ADDRESS_MADURAI
+    : isBengaluru
+      ? OFFICE_ADDRESS_BENGALURU
+      : {
+          '@type': 'PostalAddress',
+          addressLocality: rawLocation,
+          addressCountry: 'IN'
+        };
 
   const employmentTypeSchema = normalizeEmploymentTypeForSchema(job);
 
@@ -1341,7 +1367,7 @@ function injectJobPrerenderMeta(html, job) {
     },
     jobLocation: isRemote ? undefined : {
       '@type': 'Place',
-      address: isMadurai ? OFFICE_ADDRESS_MADURAI : OFFICE_ADDRESS_BENGALURU
+      address: resolvedAddress
     },
     applicantLocationRequirements: isRemote ? {
       '@type': 'Country',

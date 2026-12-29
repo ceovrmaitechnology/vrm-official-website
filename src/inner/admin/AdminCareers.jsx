@@ -39,6 +39,108 @@ function formatRelativeTime(isoString) {
     }
 }
 
+function dedupeSuggestions(...lists) {
+    const seen = new Map();
+    for (const list of lists) {
+        if (!Array.isArray(list)) continue;
+        for (const raw of list) {
+            const val = String(raw || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+            if (!val) continue;
+            const key = val.toLowerCase();
+            if (!seen.has(key)) {
+                seen.set(key, val);
+            }
+        }
+    }
+    return Array.from(seen.values());
+}
+
+function ComboBox({
+    value,
+    onChange,
+    suggestions = [],
+    placeholder = 'Select or type...',
+    required = false,
+    maxLength = 60,
+    inputClassName = 'form-control',
+    ariaLabel
+}) {
+    const [open, setOpen] = useState(false);
+    const wrapRef = useRef(null);
+
+    useEffect(() => {
+        const handleOutside = (e) => {
+            if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+                setOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleOutside);
+        return () => document.removeEventListener('mousedown', handleOutside);
+    }, []);
+
+    const trimmedQuery = String(value || '').trim().toLowerCase();
+    const filtered = trimmedQuery
+        ? suggestions.filter(s => s.toLowerCase().includes(trimmedQuery))
+        : suggestions;
+    const displayList = filtered.length > 0 ? filtered : suggestions;
+
+    return (
+        <div className="vrm-combobox-wrap" ref={wrapRef}>
+            <div className="vrm-combobox-input-row">
+                <input
+                    type="text"
+                    className={`${inputClassName} vrm-combobox-input`}
+                    value={value}
+                    placeholder={placeholder}
+                    required={required}
+                    maxLength={maxLength}
+                    aria-label={ariaLabel}
+                    autoComplete="off"
+                    onFocus={() => setOpen(true)}
+                    onClick={() => setOpen(true)}
+                    onChange={(e) => {
+                        onChange(e.target.value.slice(0, maxLength));
+                        setOpen(true);
+                    }}
+                    onBlur={() => {
+                        const trimmed = String(value || '').replace(/\s+/g, ' ').trim().slice(0, maxLength);
+                        if (trimmed !== value) onChange(trimmed);
+                    }}
+                />
+                <span
+                    className="vrm-combobox-chevron"
+                    onMouseDown={(e) => {
+                        e.preventDefault();
+                        setOpen(prev => !prev);
+                    }}
+                    aria-hidden="true"
+                >
+                    <i className={`fas fa-chevron-${open ? 'up' : 'down'}`}></i>
+                </span>
+            </div>
+            {open && displayList.length > 0 && (
+                <div className="vrm-combobox-menu" role="listbox">
+                    {displayList.map((opt) => (
+                        <div
+                            key={opt}
+                            role="option"
+                            aria-selected={String(value || '').trim().toLowerCase() === opt.toLowerCase()}
+                            className={`vrm-combobox-option ${String(value || '').trim().toLowerCase() === opt.toLowerCase() ? 'active' : ''}`}
+                            onMouseDown={(e) => {
+                                e.preventDefault();
+                                onChange(opt);
+                                setOpen(false);
+                            }}
+                        >
+                            {opt}
+                        </div>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
 function AdminCareers() {
     const location = useLocation();
     const searchInputRef = useRef(null);
@@ -222,6 +324,7 @@ function AdminCareers() {
     const [photoPreview, setPhotoPreview] = useState('');
     const [photoCaption, setPhotoCaption] = useState('');
     const [photoCategory, setPhotoCategory] = useState('Fun Friday');
+    const [photoEvent, setPhotoEvent] = useState('');
     const [photoEventDate, setPhotoEventDate] = useState(() => new Date().toISOString().slice(0, 10));
     const [photoAltText, setPhotoAltText] = useState('');
     const [photoStatus, setPhotoStatus] = useState('hidden'); // Default Hidden/Pending on upload as per spec
@@ -313,6 +416,7 @@ function AdminCareers() {
     const [mediaDetailForm, setMediaDetailForm] = useState({
         caption: '',
         category: 'Team Event',
+        event: '',
         eventDate: '',
         altText: '',
         status: 'published'
@@ -1066,6 +1170,7 @@ function AdminCareers() {
         setPhotoPreview('');
         setPhotoCaption('');
         setPhotoCategory('Fun Friday');
+        setPhotoEvent('');
         setPhotoEventDate(new Date().toISOString().slice(0, 10));
         setPhotoAltText('');
         setPhotoStatus('published');
@@ -1085,6 +1190,7 @@ function AdminCareers() {
         setPhotoPreview(photo.thumbPath || photo.imagePath);
         setPhotoCaption(photo.caption || '');
         setPhotoCategory(photo.category || 'Team Event');
+        setPhotoEvent(photo.event || '');
         setPhotoEventDate(photo.eventDate || (photo.createdAt || '').slice(0, 10));
         setPhotoAltText(photo.altText || '');
         setPhotoStatus(photo.status || 'published');
@@ -1176,7 +1282,8 @@ function AdminCareers() {
                     },
                     body: JSON.stringify({
                         caption: photoCaption.trim(),
-                        category: photoCategory,
+                        category: photoCategory.trim().slice(0, 60),
+                        event: photoEvent.trim().slice(0, 60),
                         eventDate: photoEventDate,
                         altText: photoAltText.trim(),
                         status: photoStatus
@@ -1228,7 +1335,8 @@ function AdminCareers() {
             const metadata = preparedItems.map(item => ({
                 caption: item.caption.trim(),
                 altText: item.altText,
-                category: photoCategory,
+                category: photoCategory.trim().slice(0, 60) || 'Team Event',
+                event: photoEvent.trim().slice(0, 60),
                 eventDate: photoEventDate,
                 status: photoStatus
             }));
@@ -1863,6 +1971,7 @@ function AdminCareers() {
         setMediaDetailForm({
             caption: photo.caption || '',
             category: photo.category || 'Team Event',
+            event: photo.event || '',
             eventDate: photo.eventDate || '',
             altText: photo.altText || '',
             status: photo.status || 'published'
@@ -2283,6 +2392,24 @@ function AdminCareers() {
         hidden: gallery.filter(g => g.status === 'hidden').length,
         approvals: gallery.filter(g => g.status === 'hidden').length // Pending / approvals
     };
+
+    const departmentSuggestions = dedupeSuggestions(
+        jobs.map(j => j.department),
+        settings?.departments,
+        ['Engineering', 'AI & Machine Learning', 'Product & Design', 'Marketing & Sales', 'Operations', 'Human Resources', 'Customer Success']
+    );
+    const locationSuggestions = dedupeSuggestions(
+        jobs.map(j => j.location),
+        settings?.locations,
+        ['Bengaluru', 'Madurai', 'Remote']
+    );
+    const categorySuggestions = dedupeSuggestions(
+        gallery.map(g => g.category),
+        ['Fun Friday', 'Festival', 'Team Event', 'Office']
+    );
+    const eventSuggestions = dedupeSuggestions(
+        gallery.map(g => g.event)
+    );
 
     const totalStorageBytes = gallery.reduce((acc, g) => acc + (g.fileSize || 0), 0);
     const formatBytes = (bytes) => {
@@ -3127,10 +3254,9 @@ function AdminCareers() {
                                             onChange={(e) => setGalleryCategoryFilter(e.target.value)}
                                         >
                                             <option value="all">All Categories</option>
-                                            <option value="Fun Friday">Fun Friday</option>
-                                            <option value="Festival">Festival</option>
-                                            <option value="Team Event">Team Event</option>
-                                            <option value="Office">Office</option>
+                                            {categorySuggestions.map(cat => (
+                                                <option key={cat} value={cat}>{cat}</option>
+                                            ))}
                                         </select>
 
                                         {/* Dates Dropdown */}
@@ -4427,13 +4553,9 @@ function AdminCareers() {
                                             onChange={(e) => setMediaCategoryFilter(e.target.value)}
                                         >
                                             <option value="All">All Categories</option>
-                                            <option value="Team Event">Team Event</option>
-                                            <option value="Culture">Culture</option>
-                                            <option value="Office">Office</option>
-                                            <option value="Celebration">Celebration</option>
-                                            <option value="Fun Friday">Fun Friday</option>
-                                            <option value="Hackathon">Hackathon</option>
-                                            <option value="Outing">Outing</option>
+                                            {categorySuggestions.map(cat => (
+                                                <option key={cat} value={cat}>{cat}</option>
+                                            ))}
                                         </select>
 
                                         <select
@@ -5706,13 +5828,25 @@ function AdminCareers() {
                                         />
                                     </div>
                                     <div className="col-12 col-md-6">
-                                        <label className="form-label">Event Category <span className="text-danger">*</span></label>
-                                        <select className="form-select" value={photoCategory} onChange={(e) => setPhotoCategory(e.target.value)} required>
-                                            <option value="Fun Friday">Fun Friday</option>
-                                            <option value="Festival">Festival</option>
-                                            <option value="Team Event">Team Event</option>
-                                            <option value="Office">Office</option>
-                                        </select>
+                                        <label className="form-label">Category <span className="text-danger">*</span></label>
+                                        <ComboBox
+                                            value={photoCategory}
+                                            onChange={setPhotoCategory}
+                                            suggestions={categorySuggestions}
+                                            placeholder="Select or type category..."
+                                            required
+                                            ariaLabel="Photo Category"
+                                        />
+                                    </div>
+                                    <div className="col-12 col-md-6">
+                                        <label className="form-label">Event</label>
+                                        <ComboBox
+                                            value={photoEvent}
+                                            onChange={setPhotoEvent}
+                                            suggestions={eventSuggestions}
+                                            placeholder="Select or type event name..."
+                                            ariaLabel="Photo Event"
+                                        />
                                     </div>
                                     <div className="col-12 col-md-6">
                                         <label className="form-label">Event Date <span className="text-danger">*</span></label>
@@ -5729,7 +5863,7 @@ function AdminCareers() {
                                             required
                                         />
                                     </div>
-                                    <div className="col-12">
+                                    <div className="col-12 col-md-6">
                                         <label className="form-label">Status</label>
                                         <select className="form-select" value={photoStatus} onChange={(e) => setPhotoStatus(e.target.value)}>
                                             <option value="hidden">Hidden / Pending Approval (Private)</option>
@@ -5770,20 +5904,32 @@ function AdminCareers() {
 
                                 {/* Shared Batch Settings */}
                                 <div className="row g-3 mb-3">
-                                    <div className="col-12 col-md-4">
-                                        <label className="form-label">Event Category <span className="text-danger">*</span></label>
-                                        <select className="form-select" value={photoCategory} onChange={(e) => setPhotoCategory(e.target.value)} required>
-                                            <option value="Fun Friday">Fun Friday</option>
-                                            <option value="Festival">Festival</option>
-                                            <option value="Team Event">Team Event</option>
-                                            <option value="Office">Office</option>
-                                        </select>
+                                    <div className="col-12 col-md-6">
+                                        <label className="form-label">Category <span className="text-danger">*</span></label>
+                                        <ComboBox
+                                            value={photoCategory}
+                                            onChange={setPhotoCategory}
+                                            suggestions={categorySuggestions}
+                                            placeholder="Select or type category..."
+                                            required
+                                            ariaLabel="Batch Photo Category"
+                                        />
                                     </div>
-                                    <div className="col-12 col-md-4">
+                                    <div className="col-12 col-md-6">
+                                        <label className="form-label">Event</label>
+                                        <ComboBox
+                                            value={photoEvent}
+                                            onChange={setPhotoEvent}
+                                            suggestions={eventSuggestions}
+                                            placeholder="Select or type event name..."
+                                            ariaLabel="Batch Photo Event"
+                                        />
+                                    </div>
+                                    <div className="col-12 col-md-6">
                                         <label className="form-label">Event Date <span className="text-danger">*</span></label>
                                         <input type="date" className="form-control" value={photoEventDate} onChange={(e) => setPhotoEventDate(e.target.value)} required />
                                     </div>
-                                    <div className="col-12 col-md-4">
+                                    <div className="col-12 col-md-6">
                                         <label className="form-label">Status</label>
                                         <select className="form-select" value={photoStatus} onChange={(e) => setPhotoStatus(e.target.value)}>
                                             <option value="published">Published (Live on Website)</option>
@@ -5958,15 +6104,25 @@ function AdminCareers() {
                             </div>
                             <div className="col-md-4">
                                 <label className="form-label">Department <span className="text-danger">*</span></label>
-                                <input type="text" className="form-control" value={formDepartment} onChange={(e) => setFormDepartment(e.target.value)} required />
+                                <ComboBox
+                                    value={formDepartment}
+                                    onChange={setFormDepartment}
+                                    suggestions={departmentSuggestions}
+                                    placeholder="Select or type department..."
+                                    required
+                                    ariaLabel="Job Department"
+                                />
                             </div>
                             <div className="col-md-4">
                                 <label className="form-label">Location <span className="text-danger">*</span></label>
-                                <select className="form-select" value={formLocation} onChange={(e) => setFormLocation(e.target.value)} required>
-                                    <option value="Bengaluru">Bengaluru</option>
-                                    <option value="Madurai">Madurai</option>
-                                    <option value="Remote">Remote</option>
-                                </select>
+                                <ComboBox
+                                    value={formLocation}
+                                    onChange={setFormLocation}
+                                    suggestions={locationSuggestions}
+                                    placeholder="Select or type location..."
+                                    required
+                                    ariaLabel="Job Location"
+                                />
                             </div>
                             <div className="col-md-4">
                                 <label className="form-label">Employment Type</label>
@@ -6485,23 +6641,29 @@ function AdminCareers() {
                                     </div>
 
                                     <div className="row g-2 mb-3">
-                                        <div className="col-sm-6">
+                                        <div className="col-sm-4">
                                             <label className="vrm-admin-auth-label">Category</label>
-                                            <select
-                                                className="vrm-admin-auth-input"
+                                            <ComboBox
                                                 value={mediaDetailForm.category}
-                                                onChange={(e) => setMediaDetailForm(prev => ({ ...prev, category: e.target.value }))}
-                                            >
-                                                <option value="Team Event">Team Event</option>
-                                                <option value="Culture">Culture</option>
-                                                <option value="Office">Office</option>
-                                                <option value="Celebration">Celebration</option>
-                                                <option value="Fun Friday">Fun Friday</option>
-                                                <option value="Hackathon">Hackathon</option>
-                                                <option value="Outing">Outing</option>
-                                            </select>
+                                                onChange={(val) => setMediaDetailForm(prev => ({ ...prev, category: val }))}
+                                                suggestions={categorySuggestions}
+                                                placeholder="Select or type category..."
+                                                inputClassName="vrm-admin-auth-input"
+                                                ariaLabel="Media Detail Category"
+                                            />
                                         </div>
-                                        <div className="col-sm-6">
+                                        <div className="col-sm-4">
+                                            <label className="vrm-admin-auth-label">Event</label>
+                                            <ComboBox
+                                                value={mediaDetailForm.event || ''}
+                                                onChange={(val) => setMediaDetailForm(prev => ({ ...prev, event: val }))}
+                                                suggestions={eventSuggestions}
+                                                placeholder="Select or type event..."
+                                                inputClassName="vrm-admin-auth-input"
+                                                ariaLabel="Media Detail Event"
+                                            />
+                                        </div>
+                                        <div className="col-sm-4">
                                             <label className="vrm-admin-auth-label">Event Date</label>
                                             <input
                                                 type="date"

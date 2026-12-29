@@ -772,7 +772,7 @@ app.post("/api/admin/gallery", requireAdmin, galleryUpload.single("photo"), asyn
       return res.status(400).json({ success: false, message: "Please select an image file to upload." });
     }
 
-    const { caption = "", category = "Team Event", eventDate = "", altText = "", status = "published" } = req.body || {};
+    const { caption = "", category = "Team Event", event = "", eventDate = "", altText = "", status = "published" } = req.body || {};
     if (!altText.trim()) {
       return res.status(400).json({ success: false, message: "Alt text is required for accessibility and SEO." });
     }
@@ -782,6 +782,7 @@ app.post("/api/admin/gallery", requireAdmin, galleryUpload.single("photo"), asyn
       originalName: req.file.originalname,
       caption,
       category,
+      event,
       eventDate,
       altText,
       status
@@ -832,6 +833,7 @@ app.post("/api/admin/gallery/bulk", requireAdmin, (req, res, next) => {
     }
 
     const defaultCategory = req.body?.category || "Team Event";
+    const defaultEvent = req.body?.event || "";
     const defaultEventDate = req.body?.eventDate || "";
     const defaultStatus = req.body?.status === "published" ? "published" : "hidden";
 
@@ -845,6 +847,7 @@ app.post("/api/admin/gallery/bulk", requireAdmin, (req, res, next) => {
       const caption = String(meta.caption ?? req.body?.caption ?? "").trim();
       const altText = String(meta.altText ?? req.body?.altText ?? "").trim();
       const category = String(meta.category ?? defaultCategory).trim() || "Team Event";
+      const event = String(meta.event ?? defaultEvent).trim();
       const eventDate = String(meta.eventDate ?? defaultEventDate).trim();
       const status = (meta.status ?? defaultStatus) === "published" ? "published" : "hidden";
 
@@ -875,6 +878,7 @@ app.post("/api/admin/gallery/bulk", requireAdmin, (req, res, next) => {
           originalName: file.originalname,
           caption,
           category,
+          event,
           eventDate,
           altText,
           status
