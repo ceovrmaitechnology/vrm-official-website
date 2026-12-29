@@ -139,20 +139,34 @@ const upload = multer({
   limits: { fileSize: 15 * 1024 * 1024 },
 });
 
-// Photo uploads for Life at VRM Gallery (Max 8 MB, JPG/PNG/WebP)
+// Photo uploads for Life at VRM Gallery (Max 5 MB, JPG/PNG/WebP)
+const GALLERY_MAX_FILE_SIZE = 5 * 1024 * 1024;
+const GALLERY_MAX_BATCH_FILES = 10;
+
+function isValidGalleryImage(file) {
+  const ext = path.extname(file.originalname || "").toLowerCase();
+  const validExts = [".jpg", ".jpeg", ".png", ".webp"];
+  const validMimes = ["image/jpeg", "image/png", "image/webp"];
+  return validMimes.includes(file.mimetype) || validExts.includes(ext);
+}
+
 const galleryUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024 },
+  limits: { fileSize: GALLERY_MAX_FILE_SIZE },
   fileFilter: (req, file, cb) => {
-    const ext = path.extname(file.originalname || "").toLowerCase();
-    const validExts = [".jpg", ".jpeg", ".png", ".webp"];
-    const validMimes = ["image/jpeg", "image/png", "image/webp"];
-    if (validMimes.includes(file.mimetype) || validExts.includes(ext)) {
+    if (isValidGalleryImage(file)) {
       cb(null, true);
     } else {
       cb(new Error("Invalid image format. Only JPG, PNG, and WebP photos are accepted."));
     }
   }
+});
+
+// Bulk upload accepts up to 10 files; per-file size/type checks run in the route handler
+// so one bad file does not cancel the remaining valid files in the batch.
+const galleryBulkUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { files: GALLERY_MAX_BATCH_FILES, fileSize: 25 * 1024 * 1024 }
 });
 
 function escapeHtml(value) {
@@ -789,6 +803,118 @@ app.post("/api/admin/gallery", requireAdmin, galleryUpload.single("photo"), asyn
   } catch (err) {
     console.error("[GALLERY UPLOAD ERROR]", err);
     res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+app.post("/api/admin/gallery/bulk", requireAdmin, (req, res, next) => {
+  galleryBulkUpload.array("photos", GALLERY_MAX_BATCH_FILES)(req, res, (err) => {
+    if (err) {
+      if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") {
+        return res.status(400).json({ success: false, message: `Maximum ${GALLERY_MAX_BATCH_FILES} photos allowed per batch.` });
+      }
+      return res.status(400).json({ success: false, message: err.message || "Bulk upload failed." });
+    }
+    next();
+  });
+}, async (req, res) => {
+  try {
+    const files = Array.isArray(req.files) ? req.files : [];
+    if (files.length === 0) {
+      return res.status(400).json({ success: false, message: "Please select at least one image file to upload." });
+    }
+
+    let metadataList = [];
+    if (req.body?.metadata) {
+      try {
+        const parsed = JSON.parse(req.body.metadata);
+        if (Array.isArray(parsed)) metadataList = parsed;
+      } catch (_) {}
+    }
+
+    const defaultCategory = req.body?.category || "Team Event";
+    const defaultEventDate = req.body?.eventDate || "";
+    const defaultStatus = req.body?.status === "published" ? "published" : "hidden";
+
+    const uploaded = [];
+    const failed = [];
+    const results = [];
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const meta = metadataList[i] || {};
+      const caption = String(meta.caption ?? req.body?.caption ?? "").trim();
+      const altText = String(meta.altText ?? req.body?.altText ?? "").trim();
+      const category = String(meta.category ?? defaultCategory).trim() || "Team Event";
+      const eventDate = String(meta.eventDate ?? defaultEventDate).trim();
+      const status = (meta.status ?? defaultStatus) === "published" ? "published" : "hidden";
+
+      if (!isValidGalleryImage(file)) {
+        const reason = "invalid format (JPG, PNG, WebP only)";
+        failed.push({ index: i, name: file.originalname, reason });
+        results.push({ index: i, name: file.originalname, success: false, error: reason });
+        continue;
+      }
+
+      if (file.size > GALLERY_MAX_FILE_SIZE) {
+        const reason = "too large (max 5 MB)";
+        failed.push({ index: i, name: file.originalname, reason });
+        results.push({ index: i, name: file.originalname, success: false, error: reason });
+        continue;
+      }
+
+      if (!altText) {
+        const reason = "alt text required";
+        failed.push({ index: i, name: file.originalname, reason });
+        results.push({ index: i, name: file.originalname, success: false, error: reason });
+        continue;
+      }
+
+      try {
+        const photo = await careersDb.processAndSaveGalleryImage({
+          fileBuffer: file.buffer,
+          originalName: file.originalname,
+          caption,
+          category,
+          eventDate,
+          altText,
+          status
+        });
+        uploaded.push(photo);
+        results.push({ index: i, name: file.originalname, success: true, photo });
+      } catch (fileErr) {
+        const reason = fileErr.message || "processing failed";
+        failed.push({ index: i, name: file.originalname, reason });
+        results.push({ index: i, name: file.originalname, success: false, error: reason });
+      }
+    }
+
+    if (uploaded.length > 0) {
+      try {
+        careersDb.logActivity({
+          type: 'photo',
+          text: `Bulk uploaded ${uploaded.length} photo(s) to Life at VRM`,
+          admin: req.admin?.displayName || req.admin?.username || 'Admin'
+        });
+      } catch (_) {}
+    }
+
+    const summaryParts = [];
+    if (uploaded.length > 0) summaryParts.push(`${uploaded.length} uploaded`);
+    if (failed.length > 0) {
+      const firstReason = failed[0]?.reason ? ` (${failed[0].reason})` : '';
+      summaryParts.push(`${failed.length} failed${failed.length === 1 ? firstReason : ''}`);
+    }
+
+    res.status(uploaded.length > 0 ? 200 : 400).json({
+      success: uploaded.length > 0,
+      uploaded,
+      failed,
+      results,
+      summary: summaryParts.join(', ') || 'No files processed'
+    });
+  } catch (err) {
+    console.error("[GALLERY BULK UPLOAD ERROR]", err);
+    res.status(400).json({ success: false, message: err.message || "Bulk upload failed." });
   }
 });
 

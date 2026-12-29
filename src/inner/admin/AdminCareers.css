@@ -2622,3 +2622,114 @@ body:has(.admin-careers) .progress-wrap,
     padding-right: 16px;
   }
 }
+
+/* Multi-Image Batch Upload Preview Grid */
+.vrm-batch-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.vrm-batch-preview-card {
+  background: #0b1220;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.vrm-batch-preview-card.uploaded {
+  border-color: rgba(16, 185, 129, 0.5);
+}
+
+.vrm-batch-preview-card.failed {
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+.vrm-batch-thumb-wrap {
+  position: relative;
+  width: 100%;
+  height: 130px;
+  background: #090d16;
+  overflow: hidden;
+}
+
+.vrm-batch-thumb-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vrm-batch-thumb-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+}
+
+.admin-careers button.vrm-batch-remove-btn,
+.vrm-dark-modal button.vrm-batch-remove-btn {
+  position: absolute !important;
+  top: 8px !important;
+  right: 8px !important;
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  background: rgba(15, 23, 42, 0.85) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  color: #ffffff !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+}
+
+.admin-careers button.vrm-batch-remove-btn:hover,
+.vrm-dark-modal button.vrm-batch-remove-btn:hover {
+  background: #ef4444 !important;
+  border-color: #ef4444 !important;
+}
+
+.vrm-batch-status-pill {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+}
+
+.vrm-batch-status-pill.uploading {
+  background: rgba(59, 130, 246, 0.9);
+  color: #ffffff;
+}
+
+.vrm-batch-status-pill.uploaded {
+  background: rgba(16, 185, 129, 0.9);
+  color: #ffffff;
+}
+
+.vrm-batch-status-pill.failed {
+  background: rgba(239, 68, 68, 0.9);
+  color: #ffffff;
+}
+
+.vrm-batch-card-body {
+  padding: 10px 12px;
+}
+
+.vrm-batch-card-body .form-control,
+.vrm-batch-card-body .vrm-admin-auth-input {
+  font-size: 12.5px !important;
+  padding: 7px 10px !important;
+  height: auto !important;
+}

@@ -222,6 +222,10 @@ function AdminCareers() {
     const [photoEventDate, setPhotoEventDate] = useState(() => new Date().toISOString().slice(0, 10));
     const [photoAltText, setPhotoAltText] = useState('');
     const [photoStatus, setPhotoStatus] = useState('hidden'); // Default Hidden/Pending on upload as per spec
+    const [uploadBatchFiles, setUploadBatchFiles] = useState([]);
+    const [isDraggingModalFiles, setIsDraggingModalFiles] = useState(false);
+    const [uploadBatchSummary, setUploadBatchSummary] = useState(null);
+    const modalFileInputRef = useRef(null);
 
     // Admin Users State (Superadmin only)
     const [adminUsers, setAdminUsers] = useState([]);
@@ -681,26 +685,58 @@ function AdminCareers() {
     };
 
     // Dashboard Life at VRM Upload handlers
+    const MAX_GALLERY_BATCH = 10;
+    const MAX_GALLERY_FILE_BYTES = 5 * 1024 * 1024;
+    const VALID_GALLERY_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+    const VALID_GALLERY_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
+
+    const isAllowedGalleryImage = (file) => {
+        if (!file) return false;
+        const name = (file.name || '').toLowerCase();
+        const hasValidExt = VALID_GALLERY_EXTS.some(ext => name.endsWith(ext));
+        return VALID_GALLERY_MIMES.includes(file.type) || hasValidExt;
+    };
+
     const handleAddFiles = (filesList) => {
-        const validExtensions = ['image/jpeg', 'image/png', 'image/webp'];
-        const newFiles = [];
-        for (let i = 0; i < filesList.length; i++) {
-            const file = filesList[i];
-            if (!validExtensions.includes(file.type)) {
-                alert(`File "${file.name}" is not a supported format (JPG, PNG, WEBP).`);
-                continue;
+        const incoming = Array.from(filesList || []);
+        if (incoming.length === 0) return;
+
+        setDashUploadMsg({ type: '', text: '' });
+        const remainingSlots = MAX_GALLERY_BATCH - dashUploadFiles.length;
+        if (remainingSlots <= 0) {
+            setDashUploadMsg({ type: 'danger', text: `Maximum ${MAX_GALLERY_BATCH} photos allowed per batch.` });
+            return;
+        }
+
+        const slice = incoming.slice(0, remainingSlots);
+        if (incoming.length > remainingSlots) {
+            setDashUploadMsg({ type: 'warning', text: `Only ${MAX_GALLERY_BATCH} photos allowed per batch. Extra files were skipped.` });
+        }
+
+        const newFiles = slice.map((file, idx) => {
+            const validImg = isAllowedGalleryImage(file);
+            const withinSize = file.size <= MAX_GALLERY_FILE_BYTES;
+            let status = 'pending';
+            let error = '';
+            if (!validImg) {
+                status = 'failed';
+                error = 'invalid format (JPG, PNG, WebP only)';
+            } else if (!withinSize) {
+                status = 'failed';
+                error = 'too large (max 5 MB)';
             }
-            if (file.size > 10 * 1024 * 1024) {
-                alert(`File "${file.name}" exceeds the 10MB limit.`);
-                continue;
-            }
-            newFiles.push({
-                id: `upload_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+            return {
+                id: `upload_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
                 file,
                 name: file.name,
-                previewUrl: URL.createObjectURL(file)
-            });
-        }
+                size: file.size,
+                previewUrl: validImg ? URL.createObjectURL(file) : '',
+                caption: '',
+                altText: '',
+                status,
+                error
+            };
+        });
         setDashUploadFiles(prev => [...prev, ...newFiles]);
     };
 
@@ -712,74 +748,101 @@ function AdminCareers() {
         });
     };
 
+    const handleUpdateDashFileField = (id, field, value) => {
+        setDashUploadFiles(prev => prev.map(f => (f.id === id ? { ...f, [field]: value } : f)));
+    };
+
     const handleUploadDashPhotos = async () => {
         if (dashUploadFiles.length === 0) {
             setDashUploadMsg({ type: 'danger', text: 'Please select or drag at least one photo to upload.' });
             return;
         }
-        if (!dashAltText.trim()) {
-            setDashUploadMsg({ type: 'danger', text: 'Alt text is required for accessibility and SEO.' });
+
+        const validItems = dashUploadFiles.filter(f => f.status !== 'failed');
+        const preFailed = dashUploadFiles.filter(f => f.status === 'failed');
+
+        if (validItems.length === 0) {
+            setDashUploadMsg({ type: 'danger', text: `0 uploaded, ${preFailed.length} failed (${preFailed[0]?.error || 'invalid file'}).` });
+            return;
+        }
+
+        const missingAlt = validItems.some(f => !f.altText.trim());
+        if (missingAlt) {
+            setDashUploadMsg({ type: 'danger', text: 'Alt text is required for every valid photo (used for SEO).' });
             return;
         }
 
         setIsUploadingDashPhotos(true);
         setDashUploadMsg({ type: '', text: '' });
-        let successCount = 0;
-        let failCount = 0;
+        setDashUploadFiles(prev => prev.map(f => (f.status === 'failed' ? f : { ...f, status: 'uploading', error: '' })));
+        setDashUploadProgress({
+            current: validItems.length,
+            total: validItems.length,
+            message: `Uploading ${validItems.length} photo(s)...`
+        });
 
-        for (let i = 0; i < dashUploadFiles.length; i++) {
-            const item = dashUploadFiles[i];
-            setDashUploadProgress({
-                current: i + 1,
-                total: dashUploadFiles.length,
-                message: `Uploading ${i + 1} of ${dashUploadFiles.length}: ${item.name}...`
-            });
-
+        try {
             const formData = new FormData();
-            formData.append('photo', item.file);
-            formData.append('category', dashCategory);
-            formData.append('eventDate', dashEventDate);
-            formData.append('altText', dashUploadFiles.length > 1 ? `${dashAltText} (${i + 1})` : dashAltText);
-            if (dashCaption.trim()) {
-                formData.append('caption', dashCaption.trim());
-            }
-            formData.append('status', 'published');
+            const metadata = validItems.map(item => ({
+                caption: item.caption.trim(),
+                altText: item.altText.trim(),
+                category: dashCategory,
+                eventDate: dashEventDate,
+                status: 'published'
+            }));
+            validItems.forEach(item => formData.append('photos', item.file));
+            formData.append('metadata', JSON.stringify(metadata));
 
-            try {
-                const res = await fetch('/api/admin/gallery', {
-                    method: 'POST',
-                    headers: { 'Authorization': `Bearer ${token}` },
-                    body: formData
-                });
-                const data = await res.json();
-                if (res.ok && data.success) {
-                    successCount++;
-                } else {
-                    failCount++;
-                }
-            } catch (err) {
-                failCount++;
-            }
-        }
-
-        setIsUploadingDashPhotos(false);
-        setDashUploadProgress({ current: 0, total: 0, message: '' });
-
-        if (successCount > 0) {
-            setDashUploadMsg({
-                type: failCount > 0 ? 'warning' : 'success',
-                text: failCount > 0
-                    ? `Uploaded ${successCount} photo(s). ${failCount} failed.`
-                    : `Successfully uploaded and published ${successCount} photo(s) to Life at VRM!`
+            const res = await fetch('/api/admin/gallery/bulk', {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${token}` },
+                body: formData
             });
-            dashUploadFiles.forEach(f => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
-            setDashUploadFiles([]);
-            setDashCaption('');
-            setDashAltText('');
-            fetchGallery();
-            fetchActivity();
-        } else {
-            setDashUploadMsg({ type: 'danger', text: 'Failed to upload selected photos. Please check file format and try again.' });
+            const data = await res.json().catch(() => ({}));
+            const results = Array.isArray(data.results) ? data.results : [];
+
+            let uploadedCount = 0;
+            const serverFailed = [];
+            const resultById = new Map();
+
+            validItems.forEach((v, idx) => {
+                const r = results[idx];
+                if (r && r.success) {
+                    uploadedCount++;
+                    resultById.set(v.id, { status: 'uploaded', error: '' });
+                } else {
+                    const errReason = r?.error || data.message || 'upload failed';
+                    serverFailed.push({ reason: errReason });
+                    resultById.set(v.id, { status: 'failed', error: errReason });
+                }
+            });
+
+            setDashUploadFiles(prev => prev.map(item => {
+                const outcome = resultById.get(item.id);
+                return outcome ? { ...item, ...outcome } : item;
+            }));
+
+            const totalFailed = preFailed.length + serverFailed.length;
+            const firstReason = preFailed[0]?.error || serverFailed[0]?.reason || '';
+            const summaryParts = [];
+            if (uploadedCount > 0) summaryParts.push(`${uploadedCount} uploaded`);
+            if (totalFailed > 0) summaryParts.push(`${totalFailed} failed${firstReason ? ` (${firstReason})` : ''}`);
+
+            setDashUploadMsg({
+                type: uploadedCount > 0 ? (totalFailed > 0 ? 'warning' : 'success') : 'danger',
+                text: summaryParts.join(', ') || 'Upload completed.'
+            });
+
+            if (uploadedCount > 0) {
+                fetchGallery();
+                fetchActivity();
+            }
+        } catch (err) {
+            setDashUploadMsg({ type: 'danger', text: 'Connection error while uploading photos.' });
+            setDashUploadFiles(prev => prev.map(f => (f.status === 'uploading' ? { ...f, status: 'failed', error: 'network error' } : f)));
+        } finally {
+            setIsUploadingDashPhotos(false);
+            setDashUploadProgress({ current: 0, total: 0, message: '' });
         }
     };
 
@@ -952,7 +1015,10 @@ function AdminCareers() {
         setPhotoCategory('Fun Friday');
         setPhotoEventDate(new Date().toISOString().slice(0, 10));
         setPhotoAltText('');
-        setPhotoStatus('hidden'); // Default Hidden/Pending as specified
+        setPhotoStatus('published');
+        uploadBatchFiles.forEach(f => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
+        setUploadBatchFiles([]);
+        setUploadBatchSummary(null);
         setGalleryFormError('');
         setShowUploadModal(true);
     };
@@ -966,39 +1032,82 @@ function AdminCareers() {
         setPhotoEventDate(photo.eventDate || (photo.createdAt || '').slice(0, 10));
         setPhotoAltText(photo.altText || '');
         setPhotoStatus(photo.status || 'published');
+        setUploadBatchFiles([]);
+        setUploadBatchSummary(null);
         setGalleryFormError('');
         setShowUploadModal(true);
     };
 
-    const handlePhotoFileChange = (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
+    const handleAddModalFiles = (filesList) => {
+        const incoming = Array.from(filesList || []);
+        if (incoming.length === 0) return;
 
-        if (file.size > 8 * 1024 * 1024) {
-            setGalleryFormError('File size exceeds 8 MB limit.');
+        setGalleryFormError('');
+        setUploadBatchSummary(null);
+
+        const remainingSlots = MAX_GALLERY_BATCH - uploadBatchFiles.length;
+        if (remainingSlots <= 0) {
+            setGalleryFormError(`Maximum ${MAX_GALLERY_BATCH} photos allowed per batch.`);
             return;
         }
 
-        setPhotoFile(file);
-        setGalleryFormError('');
-        const reader = new FileReader();
-        reader.onload = () => setPhotoPreview(reader.result);
-        reader.readAsDataURL(file);
+        const slice = incoming.slice(0, remainingSlots);
+        if (incoming.length > remainingSlots) {
+            setGalleryFormError(`Maximum ${MAX_GALLERY_BATCH} photos allowed per batch. Extra files were skipped.`);
+        }
+
+        const nextItems = slice.map((file, idx) => {
+            const validImg = isAllowedGalleryImage(file);
+            const withinSize = file.size <= MAX_GALLERY_FILE_BYTES;
+            let status = 'pending';
+            let error = '';
+            if (!validImg) {
+                status = 'failed';
+                error = 'invalid format (JPG, PNG, WebP only)';
+            } else if (!withinSize) {
+                status = 'failed';
+                error = 'too large (max 5 MB)';
+            }
+            return {
+                id: `modal_upload_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
+                file,
+                name: file.name,
+                size: file.size,
+                previewUrl: validImg ? URL.createObjectURL(file) : '',
+                caption: '',
+                altText: '',
+                status,
+                error
+            };
+        });
+
+        setUploadBatchFiles(prev => [...prev, ...nextItems]);
+    };
+
+    const handleRemoveModalFile = (id) => {
+        setUploadBatchFiles(prev => {
+            const match = prev.find(f => f.id === id);
+            if (match && match.previewUrl) URL.revokeObjectURL(match.previewUrl);
+            return prev.filter(f => f.id !== id);
+        });
+    };
+
+    const handleUpdateModalFileField = (id, field, value) => {
+        setUploadBatchFiles(prev => prev.map(f => (f.id === id ? { ...f, [field]: value } : f)));
     };
 
     const handleSavePhoto = async (e) => {
         e.preventDefault();
         setGalleryFormError('');
+        setUploadBatchSummary(null);
 
-        if (!photoAltText.trim()) {
-            setGalleryFormError('Alt text is required for accessibility and privacy compliance.');
-            return;
-        }
-
-        setIsSavingPhoto(true);
-
-        try {
-            if (editingPhoto) {
+        if (editingPhoto) {
+            if (!photoAltText.trim()) {
+                setGalleryFormError('Alt text is required for accessibility and privacy compliance.');
+                return;
+            }
+            setIsSavingPhoto(true);
+            try {
                 const res = await fetch(`/api/admin/gallery/${editingPhoto.id}`, {
                     method: 'PUT',
                     headers: {
@@ -1020,36 +1129,98 @@ function AdminCareers() {
                 } else {
                     setGalleryFormError(data.message || 'Failed to update photo.');
                 }
-            } else {
-                if (!photoFile) {
-                    setGalleryFormError('Please select a photo file to upload.');
-                    setIsSavingPhoto(false);
-                    return;
-                }
+            } catch (err) {
+                setGalleryFormError('Connection error. Failed to save photo.');
+            } finally {
+                setIsSavingPhoto(false);
+            }
+            return;
+        }
 
-                const formData = new FormData();
-                formData.append('photo', photoFile);
-                formData.append('caption', photoCaption.trim());
-                formData.append('category', photoCategory);
-                formData.append('eventDate', photoEventDate);
-                formData.append('altText', photoAltText.trim());
-                formData.append('status', photoStatus);
+        if (uploadBatchFiles.length === 0) {
+            setGalleryFormError('Please select at least one photo to upload.');
+            return;
+        }
 
-                const res = await fetch('/api/admin/gallery', {
-                    method: 'POST',
-                    headers: { 'Authorization': `Bearer ${token}` },
-                    body: formData
-                });
-                const data = await res.json().catch(() => ({}));
-                if (res.ok && data.success) {
-                    setShowUploadModal(false);
-                    fetchGallery();
+        const validItems = uploadBatchFiles.filter(f => f.status !== 'failed');
+        const preFailed = uploadBatchFiles.filter(f => f.status === 'failed');
+
+        if (validItems.length === 0) {
+            setUploadBatchSummary({
+                type: 'danger',
+                text: `0 uploaded, ${preFailed.length} failed (${preFailed[0]?.error || 'invalid file'})`
+            });
+            return;
+        }
+
+        const missingAlt = validItems.some(f => !f.altText.trim());
+        if (missingAlt) {
+            setGalleryFormError('Alt text is required for every selected photo (used for SEO).');
+            return;
+        }
+
+        setIsSavingPhoto(true);
+        setUploadBatchFiles(prev => prev.map(f => (f.status === 'failed' ? f : { ...f, status: 'uploading', error: '' })));
+
+        try {
+            const formData = new FormData();
+            const metadata = validItems.map(item => ({
+                caption: item.caption.trim(),
+                altText: item.altText.trim(),
+                category: photoCategory,
+                eventDate: photoEventDate,
+                status: photoStatus
+            }));
+            validItems.forEach(item => formData.append('photos', item.file));
+            formData.append('metadata', JSON.stringify(metadata));
+
+            const res = await fetch('/api/admin/gallery/bulk', {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${token}` },
+                body: formData
+            });
+            const data = await res.json().catch(() => ({}));
+            const results = Array.isArray(data.results) ? data.results : [];
+
+            let uploadedCount = 0;
+            const serverFailed = [];
+            const resultById = new Map();
+
+            validItems.forEach((v, idx) => {
+                const r = results[idx];
+                if (r && r.success) {
+                    uploadedCount++;
+                    resultById.set(v.id, { status: 'uploaded', error: '' });
                 } else {
-                    setGalleryFormError(data.message || 'Failed to upload photo.');
+                    const errReason = r?.error || data.message || 'upload failed';
+                    serverFailed.push({ reason: errReason });
+                    resultById.set(v.id, { status: 'failed', error: errReason });
                 }
+            });
+
+            setUploadBatchFiles(prev => prev.map(item => {
+                const outcome = resultById.get(item.id);
+                return outcome ? { ...item, ...outcome } : item;
+            }));
+
+            const totalFailed = preFailed.length + serverFailed.length;
+            const firstReason = preFailed[0]?.error || serverFailed[0]?.reason || '';
+            const summaryParts = [];
+            if (uploadedCount > 0) summaryParts.push(`${uploadedCount} uploaded`);
+            if (totalFailed > 0) summaryParts.push(`${totalFailed} failed${firstReason ? ` (${firstReason})` : ''}`);
+
+            setUploadBatchSummary({
+                type: uploadedCount > 0 ? (totalFailed > 0 ? 'warning' : 'success') : 'danger',
+                text: summaryParts.join(', ') || 'Upload completed.'
+            });
+
+            if (uploadedCount > 0) {
+                fetchGallery();
+                fetchActivity();
             }
         } catch (err) {
-            setGalleryFormError('Connection error. Failed to save photo.');
+            setGalleryFormError('Connection error. Failed to upload photos.');
+            setUploadBatchFiles(prev => prev.map(f => (f.status === 'uploading' ? { ...f, status: 'failed', error: 'network error' } : f)));
         } finally {
             setIsSavingPhoto(false);
         }
@@ -3642,34 +3813,73 @@ function AdminCareers() {
                                         >
                                             <i className="fas fa-cloud-upload-alt text-primary mb-2" style={{ fontSize: '36px' }}></i>
                                             <div className="fw-semibold text-white mb-1">Drag and drop employee photos here, or click to browse</div>
-                                            <div className="text-muted small">JPG, PNG, WEBP • Max 10MB each • Multiple files supported</div>
+                                            <div className="text-muted small">JPG, PNG, WEBP • Max 5 MB each • Up to 10 files per batch</div>
                                             <input
                                                 ref={dashFileInputRef}
                                                 type="file"
                                                 multiple
                                                 accept="image/jpeg,image/png,image/webp"
-                                                onChange={(e) => handleAddFiles(e.target.files)}
+                                                onChange={(e) => {
+                                                    handleAddFiles(e.target.files);
+                                                    e.target.value = '';
+                                                }}
                                                 style={{ display: 'none' }}
                                             />
                                         </div>
 
-                                        {/* Thumbnail Previews */}
+                                        {/* Per-file Preview Grid with Caption & Alt Text */}
                                         {dashUploadFiles.length > 0 && (
-                                            <div className="vrm-upload-previews-grid">
+                                            <div className="vrm-batch-preview-grid mt-3">
                                                 {dashUploadFiles.map((f) => (
-                                                    <div key={f.id} className="vrm-upload-thumb-card" title={f.name}>
-                                                        <img src={f.previewUrl} alt={f.name} />
-                                                        <button
-                                                            type="button"
-                                                            className="vrm-upload-thumb-delete"
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                handleRemoveDashFile(f.id);
-                                                            }}
-                                                            title="Remove photo"
-                                                        >
-                                                            <i className="fas fa-times"></i>
-                                                        </button>
+                                                    <div key={f.id} className={`vrm-batch-preview-card ${f.status}`}>
+                                                        <div className="vrm-batch-thumb-wrap">
+                                                            {f.previewUrl ? (
+                                                                <img src={f.previewUrl} alt={f.name} />
+                                                            ) : (
+                                                                <div className="vrm-batch-thumb-placeholder">
+                                                                    <i className="fas fa-file-exclamation text-danger"></i>
+                                                                </div>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                className="vrm-batch-remove-btn"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleRemoveDashFile(f.id);
+                                                                }}
+                                                                aria-label={`Remove ${f.name}`}
+                                                                title="Remove photo"
+                                                            >
+                                                                <i className="fas fa-times"></i>
+                                                            </button>
+                                                            <span className={`vrm-batch-status-pill ${f.status}`}>
+                                                                {f.status === 'uploading' ? 'Uploading...' : f.status === 'uploaded' ? 'Uploaded' : f.status === 'failed' ? 'Failed' : 'Ready'}
+                                                            </span>
+                                                        </div>
+                                                        <div className="vrm-batch-card-body">
+                                                            <div className="text-truncate text-muted small mb-2" title={f.name}>
+                                                                {f.name} ({(f.size / (1024 * 1024)).toFixed(2)} MB)
+                                                            </div>
+                                                            {f.error && (
+                                                                <div className="text-danger small mb-2">{f.error}</div>
+                                                            )}
+                                                            <input
+                                                                type="text"
+                                                                className="vrm-admin-auth-input mb-2"
+                                                                placeholder="Caption (optional)"
+                                                                value={f.caption}
+                                                                disabled={f.status === 'uploaded' || f.status === 'failed'}
+                                                                onChange={(e) => handleUpdateDashFileField(f.id, 'caption', e.target.value)}
+                                                            />
+                                                            <input
+                                                                type="text"
+                                                                className="vrm-admin-auth-input"
+                                                                placeholder="Alt text (required for SEO) *"
+                                                                value={f.altText}
+                                                                disabled={f.status === 'uploaded' || f.status === 'failed'}
+                                                                onChange={(e) => handleUpdateDashFileField(f.id, 'altText', e.target.value)}
+                                                            />
+                                                        </div>
                                                     </div>
                                                 ))}
                                             </div>
@@ -3677,7 +3887,7 @@ function AdminCareers() {
 
                                         {/* Compact metadata row */}
                                         <div className="row g-2 mt-2 mb-3">
-                                            <div className="col-md-4">
+                                            <div className="col-md-6">
                                                 <label className="vrm-admin-auth-label">Category</label>
                                                 <select
                                                     className="vrm-admin-auth-input"
@@ -3692,7 +3902,7 @@ function AdminCareers() {
                                                     <option value="Learning">Learning</option>
                                                 </select>
                                             </div>
-                                            <div className="col-md-4">
+                                            <div className="col-md-6">
                                                 <label className="vrm-admin-auth-label">Event Date</label>
                                                 <input
                                                     type="date"
@@ -3701,39 +3911,18 @@ function AdminCareers() {
                                                     onChange={(e) => setDashEventDate(e.target.value)}
                                                 />
                                             </div>
-                                            <div className="col-md-4">
-                                                <label className="vrm-admin-auth-label">Alt Text *</label>
-                                                <input
-                                                    type="text"
-                                                    className="vrm-admin-auth-input"
-                                                    placeholder="Required for SEO & accessibility"
-                                                    value={dashAltText}
-                                                    onChange={(e) => setDashAltText(e.target.value)}
-                                                    required
-                                                />
-                                            </div>
-                                        </div>
-
-                                        <div className="mb-3">
-                                            <label className="vrm-admin-auth-label">Optional Caption</label>
-                                            <input
-                                                type="text"
-                                                className="vrm-admin-auth-input"
-                                                placeholder="e.g. AI Hackathon Winners with CEO"
-                                                value={dashCaption}
-                                                onChange={(e) => setDashCaption(e.target.value)}
-                                            />
                                         </div>
 
                                         <button
                                             type="button"
-                                            className="vrm-btn-publish w-100 mt-2"
+                                            className="vrm-btn-publish mt-2"
+                                            style={{ width: 'auto' }}
                                             onClick={handleUploadDashPhotos}
                                             disabled={isUploadingDashPhotos || dashUploadFiles.length === 0}
                                         >
                                             <i className="fas fa-cloud-upload-alt me-2"></i>
                                             {isUploadingDashPhotos
-                                                ? (dashUploadProgress.message || 'Processing photos with sharp...')
+                                                ? (dashUploadProgress.message || 'Processing photos...')
                                                 : `Upload & Publish (${dashUploadFiles.length} photo${dashUploadFiles.length === 1 ? '' : 's'})`}
                                         </button>
                                     </div>
@@ -5372,101 +5561,197 @@ function AdminCareers() {
             </Modal>
 
             {/* Upload / Edit Gallery Photo Modal */}
-            <Modal show={showUploadModal} onHide={() => setShowUploadModal(false)} size="lg" centered className="vrm-dark-modal">
-                <form onSubmit={handleSavePhoto}>
+            <Modal show={showUploadModal} onHide={() => setShowUploadModal(false)} size="lg" centered scrollable className="vrm-dark-modal vrm-job-edit-modal">
+                <form onSubmit={handleSavePhoto} className="d-flex flex-column" style={{ maxHeight: 'inherit', overflow: 'hidden' }}>
                     <Modal.Header closeButton>
-                        <Modal.Title><i className="fas fa-camera text-primary me-2"></i> {editingPhoto ? 'Edit Photo Details' : 'Upload Team Photo'}</Modal.Title>
+                        <Modal.Title><i className="fas fa-camera text-primary me-2"></i> {editingPhoto ? 'Edit Photo Details' : 'Upload Team Photos'}</Modal.Title>
                     </Modal.Header>
                     <Modal.Body>
                         {galleryFormError && (
                             <div className="alert alert-danger py-2 px-3 small rounded-3 mb-3">{galleryFormError}</div>
                         )}
+                        {uploadBatchSummary && (
+                            <div className={`alert alert-${uploadBatchSummary.type} py-2 px-3 small rounded-3 mb-3`}>
+                                <strong>Upload Summary:</strong> {uploadBatchSummary.text}
+                            </div>
+                        )}
                         <div className="alert alert-info py-2 px-3 small rounded-3 mb-3">
                             <i className="fas fa-info-circle me-1"></i> <strong>Employee Privacy:</strong> Only upload photos of employees who agreed to be published.
                         </div>
 
-                        {/* Top: Image Preview & File Selection */}
-                        <div className="mb-3 text-center p-3 bg-black bg-opacity-40 rounded-3 border border-secondary">
-                            {photoPreview ? (
-                                <div>
-                                    <img src={photoPreview} alt="Preview" style={{ maxHeight: '200px', maxWidth: '100%', objectFit: 'contain', borderRadius: '6px' }} />
-                                    {!editingPhoto && (
-                                        <div className="mt-2">
-                                            <label className="btn btn-sm btn-outline-light" style={{ cursor: 'pointer' }}>
-                                                <i className="fas fa-sync-alt me-1"></i> Change Photo
-                                                <input
-                                                    type="file"
-                                                    className="d-none"
-                                                    accept=".jpg,.jpeg,.png,.webp"
-                                                    onChange={handlePhotoFileChange}
-                                                />
-                                            </label>
-                                        </div>
+                        {editingPhoto ? (
+                            <>
+                                <div className="mb-3 text-center p-3 bg-black bg-opacity-40 rounded-3 border border-secondary">
+                                    {photoPreview && (
+                                        <img src={photoPreview} alt="Preview" style={{ maxHeight: '200px', maxWidth: '100%', objectFit: 'contain', borderRadius: '6px' }} />
                                     )}
                                 </div>
-                            ) : (
-                                <div>
-                                    <div className="text-muted small mb-2">Select Photo (JPG, PNG, WebP; Max 8 MB) <span className="text-danger">*</span></div>
+                                <div className="row g-3">
+                                    <div className="col-12 col-md-6">
+                                        <label className="form-label">Caption (Visible below photo)</label>
+                                        <input
+                                            type="text"
+                                            className="form-control"
+                                            placeholder="e.g. Festive smiles and team celebration"
+                                            value={photoCaption}
+                                            onChange={(e) => setPhotoCaption(e.target.value)}
+                                        />
+                                    </div>
+                                    <div className="col-12 col-md-6">
+                                        <label className="form-label">Event Category <span className="text-danger">*</span></label>
+                                        <select className="form-select" value={photoCategory} onChange={(e) => setPhotoCategory(e.target.value)} required>
+                                            <option value="Fun Friday">Fun Friday</option>
+                                            <option value="Festival">Festival</option>
+                                            <option value="Team Event">Team Event</option>
+                                            <option value="Office">Office</option>
+                                        </select>
+                                    </div>
+                                    <div className="col-12 col-md-6">
+                                        <label className="form-label">Event Date <span className="text-danger">*</span></label>
+                                        <input type="date" className="form-control" value={photoEventDate} onChange={(e) => setPhotoEventDate(e.target.value)} required />
+                                    </div>
+                                    <div className="col-12 col-md-6">
+                                        <label className="form-label">Alt Text (Required for SEO) <span className="text-danger">*</span></label>
+                                        <input
+                                            type="text"
+                                            className="form-control"
+                                            placeholder="e.g. VRM AI team celebrating Diwali festival"
+                                            value={photoAltText}
+                                            onChange={(e) => setPhotoAltText(e.target.value)}
+                                            required
+                                        />
+                                    </div>
+                                    <div className="col-12">
+                                        <label className="form-label">Status</label>
+                                        <select className="form-select" value={photoStatus} onChange={(e) => setPhotoStatus(e.target.value)}>
+                                            <option value="hidden">Hidden / Pending Approval (Private)</option>
+                                            <option value="published">Published (Live on Website)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                {/* Multi-file Drag and Drop / File Picker */}
+                                <div
+                                    className={`vrm-dropzone-box mb-3 ${isDraggingModalFiles ? 'dragging' : ''}`}
+                                    onDragOver={(e) => { e.preventDefault(); setIsDraggingModalFiles(true); }}
+                                    onDragLeave={() => setIsDraggingModalFiles(false)}
+                                    onDrop={(e) => {
+                                        e.preventDefault();
+                                        setIsDraggingModalFiles(false);
+                                        if (e.dataTransfer.files) handleAddModalFiles(e.dataTransfer.files);
+                                    }}
+                                    onClick={() => modalFileInputRef.current?.click()}
+                                >
+                                    <i className="fas fa-cloud-upload-alt text-primary mb-2" style={{ fontSize: '32px' }}></i>
+                                    <div className="fw-semibold text-white mb-1">Drag and drop multiple photos here, or click to browse</div>
+                                    <div className="text-muted small">JPG, PNG, WebP • Max 5 MB per file • Up to 10 photos per batch</div>
                                     <input
+                                        ref={modalFileInputRef}
                                         type="file"
-                                        className="form-control"
-                                        accept=".jpg,.jpeg,.png,.webp"
-                                        onChange={handlePhotoFileChange}
-                                        required={!editingPhoto}
+                                        multiple
+                                        accept="image/jpeg,image/png,image/webp"
+                                        className="d-none"
+                                        onChange={(e) => {
+                                            handleAddModalFiles(e.target.files);
+                                            e.target.value = '';
+                                        }}
                                     />
                                 </div>
-                            )}
-                        </div>
 
-                        {/* 2-column grid on desktop, 1-column on mobile */}
-                        <div className="row g-3">
-                            <div className="col-12 col-md-6">
-                                <label className="form-label">Caption (Visible below photo)</label>
-                                <input
-                                    type="text"
-                                    className="form-control"
-                                    placeholder="e.g. Festive smiles and team celebration"
-                                    value={photoCaption}
-                                    onChange={(e) => setPhotoCaption(e.target.value)}
-                                />
-                            </div>
-                            <div className="col-12 col-md-6">
-                                <label className="form-label">Event Category <span className="text-danger">*</span></label>
-                                <select className="form-select" value={photoCategory} onChange={(e) => setPhotoCategory(e.target.value)} required>
-                                    <option value="Fun Friday">Fun Friday</option>
-                                    <option value="Festival">Festival</option>
-                                    <option value="Team Event">Team Event</option>
-                                    <option value="Office">Office</option>
-                                </select>
-                            </div>
-                            <div className="col-12 col-md-6">
-                                <label className="form-label">Event Date <span className="text-danger">*</span></label>
-                                <input type="date" className="form-control" value={photoEventDate} onChange={(e) => setPhotoEventDate(e.target.value)} required />
-                            </div>
-                            <div className="col-12 col-md-6">
-                                <label className="form-label">Alt Text (Required for SEO) <span className="text-danger">*</span></label>
-                                <input
-                                    type="text"
-                                    className="form-control"
-                                    placeholder="e.g. VRM AI team celebrating Diwali festival"
-                                    value={photoAltText}
-                                    onChange={(e) => setPhotoAltText(e.target.value)}
-                                    required
-                                />
-                            </div>
-                            <div className="col-12">
-                                <label className="form-label">Status</label>
-                                <select className="form-select" value={photoStatus} onChange={(e) => setPhotoStatus(e.target.value)}>
-                                    <option value="hidden">Hidden / Pending Approval (Private)</option>
-                                    <option value="published">Published (Live on Website)</option>
-                                </select>
-                            </div>
-                        </div>
+                                {/* Shared Batch Settings */}
+                                <div className="row g-3 mb-3">
+                                    <div className="col-12 col-md-4">
+                                        <label className="form-label">Event Category <span className="text-danger">*</span></label>
+                                        <select className="form-select" value={photoCategory} onChange={(e) => setPhotoCategory(e.target.value)} required>
+                                            <option value="Fun Friday">Fun Friday</option>
+                                            <option value="Festival">Festival</option>
+                                            <option value="Team Event">Team Event</option>
+                                            <option value="Office">Office</option>
+                                        </select>
+                                    </div>
+                                    <div className="col-12 col-md-4">
+                                        <label className="form-label">Event Date <span className="text-danger">*</span></label>
+                                        <input type="date" className="form-control" value={photoEventDate} onChange={(e) => setPhotoEventDate(e.target.value)} required />
+                                    </div>
+                                    <div className="col-12 col-md-4">
+                                        <label className="form-label">Status</label>
+                                        <select className="form-select" value={photoStatus} onChange={(e) => setPhotoStatus(e.target.value)}>
+                                            <option value="published">Published (Live on Website)</option>
+                                            <option value="hidden">Hidden / Pending Approval</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                {/* Preview Grid of Selected Files */}
+                                {uploadBatchFiles.length > 0 && (
+                                    <div className="vrm-batch-preview-grid">
+                                        {uploadBatchFiles.map((item) => (
+                                            <div key={item.id} className={`vrm-batch-preview-card ${item.status}`}>
+                                                <div className="vrm-batch-thumb-wrap">
+                                                    {item.previewUrl ? (
+                                                        <img src={item.previewUrl} alt={item.name} />
+                                                    ) : (
+                                                        <div className="vrm-batch-thumb-placeholder">
+                                                            <i className="fas fa-file-exclamation text-danger"></i>
+                                                        </div>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        className="vrm-batch-remove-btn"
+                                                        onClick={() => handleRemoveModalFile(item.id)}
+                                                        aria-label={`Remove ${item.name}`}
+                                                        title="Remove file"
+                                                    >
+                                                        <i className="fas fa-times"></i>
+                                                    </button>
+                                                    <span className={`vrm-batch-status-pill ${item.status}`}>
+                                                        {item.status === 'uploading' ? 'Uploading...' : item.status === 'uploaded' ? 'Uploaded' : item.status === 'failed' ? 'Failed' : 'Ready'}
+                                                    </span>
+                                                </div>
+                                                <div className="vrm-batch-card-body">
+                                                    <div className="text-truncate text-muted small mb-2" title={item.name}>
+                                                        {item.name} ({(item.size / (1024 * 1024)).toFixed(2)} MB)
+                                                    </div>
+                                                    {item.error && (
+                                                        <div className="text-danger small mb-2">{item.error}</div>
+                                                    )}
+                                                    <input
+                                                        type="text"
+                                                        className="form-control mb-2"
+                                                        placeholder="Caption (optional)"
+                                                        value={item.caption}
+                                                        disabled={item.status === 'uploaded' || item.status === 'failed'}
+                                                        onChange={(e) => handleUpdateModalFileField(item.id, 'caption', e.target.value)}
+                                                    />
+                                                    <input
+                                                        type="text"
+                                                        className="form-control"
+                                                        placeholder="Alt text (required for SEO) *"
+                                                        value={item.altText}
+                                                        disabled={item.status === 'uploaded' || item.status === 'failed'}
+                                                        onChange={(e) => handleUpdateModalFileField(item.id, 'altText', e.target.value)}
+                                                        required={item.status !== 'failed'}
+                                                    />
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </>
+                        )}
                     </Modal.Body>
                     <Modal.Footer className="d-flex justify-content-end align-items-center gap-3">
-                        <button type="button" className="btn btn-outline-secondary" onClick={() => setShowUploadModal(false)}>Cancel</button>
-                        <button type="submit" disabled={isSavingPhoto} className="btn btn-primary px-4">
-                            {isSavingPhoto ? 'Saving Photo...' : (editingPhoto ? 'Save Changes' : 'Upload Photo')}
+                        <button type="button" className="btn btn-outline-secondary" onClick={() => setShowUploadModal(false)}>
+                            {uploadBatchSummary ? 'Close' : 'Cancel'}
+                        </button>
+                        <button type="submit" disabled={isSavingPhoto || (!editingPhoto && uploadBatchFiles.length === 0)} className="btn btn-primary px-4" style={{ width: 'auto' }}>
+                            {isSavingPhoto
+                                ? 'Uploading...'
+                                : (editingPhoto
+                                    ? 'Save Changes'
+                                    : `Upload ${uploadBatchFiles.filter(f => f.status !== 'failed').length || ''} Photo${uploadBatchFiles.filter(f => f.status !== 'failed').length === 1 ? '' : 's'}`)}
                         </button>
                     </Modal.Footer>
                 </form>
