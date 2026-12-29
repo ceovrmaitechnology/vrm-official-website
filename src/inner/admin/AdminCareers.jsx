@@ -114,6 +114,9 @@ function AdminCareers() {
     const [isUploadingDashPhotos, setIsUploadingDashPhotos] = useState(false);
     const [dashUploadProgress, setDashUploadProgress] = useState({ current: 0, total: 0, message: '' });
     const [dashUploadMsg, setDashUploadMsg] = useState({ type: '', text: '' });
+    const [dashBulkCaption, setDashBulkCaption] = useState('');
+    const [dashBulkAltText, setDashBulkAltText] = useState('');
+    const [dashBulkOverwrite, setDashBulkOverwrite] = useState(false);
     const dashFileInputRef = useRef(null);
 
     // Login Form State
@@ -225,6 +228,9 @@ function AdminCareers() {
     const [uploadBatchFiles, setUploadBatchFiles] = useState([]);
     const [isDraggingModalFiles, setIsDraggingModalFiles] = useState(false);
     const [uploadBatchSummary, setUploadBatchSummary] = useState(null);
+    const [modalBulkCaption, setModalBulkCaption] = useState('');
+    const [modalBulkAltText, setModalBulkAltText] = useState('');
+    const [modalBulkOverwrite, setModalBulkOverwrite] = useState(false);
     const modalFileInputRef = useRef(null);
 
     // Admin Users State (Superadmin only)
@@ -752,6 +758,52 @@ function AdminCareers() {
         setDashUploadFiles(prev => prev.map(f => (f.id === id ? { ...f, [field]: value } : f)));
     };
 
+    const applyBulkMetaToBatch = (items, bulkCaption, bulkAlt, overwrite) => {
+        const cap = bulkCaption.trim();
+        const alt = bulkAlt.trim();
+        const altTargets = items.filter(
+            it => it.status !== 'uploaded' && it.status !== 'failed' && alt && (overwrite || !it.altText.trim())
+        );
+        const totalAltTargets = altTargets.length;
+        let altSeq = 0;
+
+        return items.map(item => {
+            if (item.status === 'uploaded' || item.status === 'failed') return item;
+            let nextCaption = item.caption;
+            if (cap && (overwrite || !item.caption.trim())) {
+                nextCaption = cap;
+            }
+            let nextAlt = item.altText;
+            if (alt && (overwrite || !item.altText.trim())) {
+                altSeq += 1;
+                nextAlt = totalAltTargets > 1 ? `${alt} - photo ${altSeq}` : alt;
+            }
+            return { ...item, caption: nextCaption, altText: nextAlt };
+        });
+    };
+
+    const deduplicateBatchAltTexts = (validItems) => {
+        const counts = new Map();
+        validItems.forEach(item => {
+            const key = item.altText.trim();
+            counts.set(key, (counts.get(key) || 0) + 1);
+        });
+        const seen = new Map();
+        return validItems.map(item => {
+            const key = item.altText.trim();
+            if ((counts.get(key) || 0) > 1) {
+                const idx = (seen.get(key) || 0) + 1;
+                seen.set(key, idx);
+                return { ...item, altText: `${key} - photo ${idx}` };
+            }
+            return { ...item, altText: key };
+        });
+    };
+
+    const handleApplyBulkDash = () => {
+        setDashUploadFiles(prev => applyBulkMetaToBatch(prev, dashBulkCaption, dashBulkAltText, dashBulkOverwrite));
+    };
+
     const handleUploadDashPhotos = async () => {
         if (dashUploadFiles.length === 0) {
             setDashUploadMsg({ type: 'danger', text: 'Please select or drag at least one photo to upload.' });
@@ -782,15 +834,16 @@ function AdminCareers() {
         });
 
         try {
+            const preparedItems = deduplicateBatchAltTexts(validItems);
             const formData = new FormData();
-            const metadata = validItems.map(item => ({
+            const metadata = preparedItems.map(item => ({
                 caption: item.caption.trim(),
-                altText: item.altText.trim(),
+                altText: item.altText,
                 category: dashCategory,
                 eventDate: dashEventDate,
                 status: 'published'
             }));
-            validItems.forEach(item => formData.append('photos', item.file));
+            preparedItems.forEach(item => formData.append('photos', item.file));
             formData.append('metadata', JSON.stringify(metadata));
 
             const res = await fetch('/api/admin/gallery/bulk', {
@@ -1019,6 +1072,9 @@ function AdminCareers() {
         uploadBatchFiles.forEach(f => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
         setUploadBatchFiles([]);
         setUploadBatchSummary(null);
+        setModalBulkCaption('');
+        setModalBulkAltText('');
+        setModalBulkOverwrite(false);
         setGalleryFormError('');
         setShowUploadModal(true);
     };
@@ -1096,6 +1152,10 @@ function AdminCareers() {
         setUploadBatchFiles(prev => prev.map(f => (f.id === id ? { ...f, [field]: value } : f)));
     };
 
+    const handleApplyBulkModal = () => {
+        setUploadBatchFiles(prev => applyBulkMetaToBatch(prev, modalBulkCaption, modalBulkAltText, modalBulkOverwrite));
+    };
+
     const handleSavePhoto = async (e) => {
         e.preventDefault();
         setGalleryFormError('');
@@ -1163,15 +1223,16 @@ function AdminCareers() {
         setUploadBatchFiles(prev => prev.map(f => (f.status === 'failed' ? f : { ...f, status: 'uploading', error: '' })));
 
         try {
+            const preparedItems = deduplicateBatchAltTexts(validItems);
             const formData = new FormData();
-            const metadata = validItems.map(item => ({
+            const metadata = preparedItems.map(item => ({
                 caption: item.caption.trim(),
-                altText: item.altText.trim(),
+                altText: item.altText,
                 category: photoCategory,
                 eventDate: photoEventDate,
                 status: photoStatus
             }));
-            validItems.forEach(item => formData.append('photos', item.file));
+            preparedItems.forEach(item => formData.append('photos', item.file));
             formData.append('metadata', JSON.stringify(metadata));
 
             const res = await fetch('/api/admin/gallery/bulk', {
@@ -3827,6 +3888,53 @@ function AdminCareers() {
                                             />
                                         </div>
 
+                                        {/* Apply to all photos (shown when 2+ files selected) */}
+                                        {dashUploadFiles.length >= 2 && (
+                                            <div className="vrm-apply-all-bar mt-3 p-3 rounded-3" style={{ background: '#0b1220', border: '1px solid rgba(255,255,255,0.1)' }}>
+                                                <div className="row g-2 align-items-end">
+                                                    <div className="col-12 col-md-4">
+                                                        <label className="vrm-admin-auth-label">Caption for all photos</label>
+                                                        <input
+                                                            type="text"
+                                                            className="vrm-admin-auth-input"
+                                                            placeholder="Shared caption..."
+                                                            value={dashBulkCaption}
+                                                            onChange={(e) => setDashBulkCaption(e.target.value)}
+                                                        />
+                                                    </div>
+                                                    <div className="col-12 col-md-5">
+                                                        <label className="vrm-admin-auth-label">Alt text for all photos</label>
+                                                        <input
+                                                            type="text"
+                                                            className="vrm-admin-auth-input"
+                                                            placeholder="Shared alt text (auto-numbered)..."
+                                                            value={dashBulkAltText}
+                                                            onChange={(e) => setDashBulkAltText(e.target.value)}
+                                                        />
+                                                    </div>
+                                                    <div className="col-12 col-md-3 d-flex flex-column gap-2">
+                                                        <label className="d-flex align-items-center gap-2 text-light small mb-0" style={{ cursor: 'pointer' }}>
+                                                            <input
+                                                                type="checkbox"
+                                                                className="vrm-checkbox-custom"
+                                                                checked={dashBulkOverwrite}
+                                                                onChange={(e) => setDashBulkOverwrite(e.target.checked)}
+                                                            />
+                                                            <span>Overwrite existing</span>
+                                                        </label>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-outline-primary btn-sm"
+                                                            style={{ width: 'auto', alignSelf: 'flex-start' }}
+                                                            onClick={handleApplyBulkDash}
+                                                        >
+                                                            Apply to all
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        )}
+
                                         {/* Per-file Preview Grid with Caption & Alt Text */}
                                         {dashUploadFiles.length > 0 && (
                                             <div className="vrm-batch-preview-grid mt-3">
@@ -5683,6 +5791,53 @@ function AdminCareers() {
                                         </select>
                                     </div>
                                 </div>
+
+                                {/* Apply to all photos (shown when 2+ files selected) */}
+                                {uploadBatchFiles.length >= 2 && (
+                                    <div className="vrm-apply-all-bar mb-3 p-3 rounded-3" style={{ background: '#0b1220', border: '1px solid rgba(255,255,255,0.1)' }}>
+                                        <div className="row g-2 align-items-end">
+                                            <div className="col-12 col-md-4">
+                                                <label className="form-label small mb-1">Caption for all photos</label>
+                                                <input
+                                                    type="text"
+                                                    className="form-control"
+                                                    placeholder="Shared caption..."
+                                                    value={modalBulkCaption}
+                                                    onChange={(e) => setModalBulkCaption(e.target.value)}
+                                                />
+                                            </div>
+                                            <div className="col-12 col-md-5">
+                                                <label className="form-label small mb-1">Alt text for all photos</label>
+                                                <input
+                                                    type="text"
+                                                    className="form-control"
+                                                    placeholder="Shared alt text (auto-numbered)..."
+                                                    value={modalBulkAltText}
+                                                    onChange={(e) => setModalBulkAltText(e.target.value)}
+                                                />
+                                            </div>
+                                            <div className="col-12 col-md-3 d-flex flex-column gap-2">
+                                                <label className="d-flex align-items-center gap-2 text-light small mb-0" style={{ cursor: 'pointer' }}>
+                                                    <input
+                                                        type="checkbox"
+                                                        className="vrm-checkbox-custom"
+                                                        checked={modalBulkOverwrite}
+                                                        onChange={(e) => setModalBulkOverwrite(e.target.checked)}
+                                                    />
+                                                    <span>Overwrite existing</span>
+                                                </label>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-outline-primary btn-sm vrm-apply-all-btn"
+                                                    style={{ width: 'auto', alignSelf: 'flex-start' }}
+                                                    onClick={handleApplyBulkModal}
+                                                >
+                                                    Apply to all
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
 
                                 {/* Preview Grid of Selected Files */}
                                 {uploadBatchFiles.length > 0 && (
